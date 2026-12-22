@@ -1,0 +1,12 @@
+package com.syncengine.dto.response;
+
+public enum CrdtProtocolMessageType {
+	DOCUMENT_SYNC_RESPONSE,
+	DOCUMENT_SYNC_REQUEST,
+	DOCUMENT_UPDATE,
+	DOCUMENT_SYNC_COMPLETE,
+	SNAPSHOT_SAVED,
+	DOCUMENT_RESTORED,
+	AWARENESS_UPDATE,
+	ERROR
+}

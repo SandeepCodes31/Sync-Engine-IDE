@@ -1,0 +1,90 @@
+package com.syncengine.websocket.protocol;
+
+/**
+ * Versioned application-level message types transported over the Sync Engine WebSocket protocol.
+ */
+public enum WsMessageType {
+	// Connection lifecycle events
+	CONNECTED,
+	CONNECTION_ACK,
+	CONNECTION_ERROR,
+	DISCONNECTED,
+
+	// Room membership events
+	JOIN_ROOM,
+	ROOM_JOINED,
+	LEAVE_ROOM,
+	ROOM_LEFT,
+	ROOM_ERROR,
+
+	// Room & point-to-point messaging events
+	CLIENT_MESSAGE,
+	SERVER_MESSAGE,
+	ROOM_BROADCAST,
+	MESSAGE_ACK,
+
+	// Heartbeat events
+	PING,
+	PONG,
+
+	// Phase 10 real-time collaborative document editing
+	DOCUMENT_SYNC_REQUEST,
+	DOCUMENT_SYNC_RESPONSE,
+	DOCUMENT_OPERATION,
+	DOCUMENT_OPERATION_ACK,
+	DOCUMENT_OPERATION_BATCH,
+	DOCUMENT_OPERATION_BATCH_ACK,
+	DOCUMENT_LEAVE,
+
+	// Phase 11 presence, collaborative cursors & selections
+	PRESENCE_JOIN,
+	PRESENCE_LEAVE,
+	PRESENCE_ACTIVITY,
+	DOCUMENT_VIEW_STARTED,
+	DOCUMENT_VIEW_STOPPED,
+	CURSOR_UPDATE,
+	SELECTION_UPDATE,
+	PRESENCE_SNAPSHOT,
+	USER_JOINED,
+	USER_LEFT,
+	USER_STATUS_CHANGED,
+	DOCUMENT_VIEWERS_UPDATED,
+	CURSOR_BROADCAST,
+	SELECTION_BROADCAST,
+	PRESENCE_ERROR,
+
+	// Phase 17 collaborative workspace chat
+	CHAT_MESSAGE,
+	CHAT_MESSAGE_CREATED,
+	CHAT_MESSAGE_UPDATED,
+	CHAT_MESSAGE_DELETED,
+	CHAT_TYPING,
+	CHAT_READ_RECEIPT,
+	CHAT_DELIVERY_ACK,
+
+	// Workspace sharing, invitations, member lifecycle & real-time notifications
+	WORKSPACE_SHARED,
+	WORKSPACE_INVITATION_RECEIVED,
+	WORKSPACE_INVITATION_ACCEPTED,
+	WORKSPACE_INVITATION_REJECTED,
+	WORKSPACE_INVITATION_REVOKED,
+	WORKSPACE_MEMBER_ADDED,
+	WORKSPACE_MEMBER_REMOVED,
+	WORKSPACE_MEMBER_ROLE_CHANGED,
+	WORKSPACE_MEMBER_LEFT,
+	WORKSPACE_UPDATED,
+	WORKSPACE_DELETED,
+
+	// Real-time user-scoped notification events
+	NOTIFICATION_CREATED,
+	NOTIFICATION_READ,
+	NOTIFICATION_ALL_READ,
+
+	// Chronological workspace activity feed real-time events
+	ACTIVITY_CREATED,
+	ACTIVITY_UPDATED,
+
+	// User settings & session security real-time events
+	USER_SETTINGS_UPDATED,
+	SESSION_REVOKED
+}
