@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/brand-logo.png" />
+    <link rel="shortcut icon" type="image/png" href="/brand-logo.png" />
+    <link rel="apple-touch-icon" href="/brand-logo.png" />
+    <title>Sync Engine</title>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('sync_engine_theme_prefs');
+          if (!raw) return;
+          var parsed = JSON.parse(raw);
+          var theme = parsed && parsed.theme;
+          var resolved =
+            theme === 'light'
+              ? 'light'
+              : theme === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                ? 'light'
+                : 'dark';
+          document.documentElement.dataset.theme = resolved;
+          if (parsed.uiDensity) document.documentElement.dataset.density = parsed.uiDensity;
+          if (typeof parsed.reducedMotion === 'boolean') {
+            document.documentElement.dataset.reducedMotion = String(parsed.reducedMotion);
+          }
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute('content', resolved);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/runtime-config.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,56 @@
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# IDEs & Agent Runtime Artifacts
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+.factorypath
+.github/modernize/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.pfx
+*.crt
+*.cer
+*.der
+
+# Redis / Local Data Dumps
+*.rdb
+dump.rdb
+
+# Logs
+*.log
+logs/
+
+# Java / Maven (Backend)
+backend/target/
+backend/.mvn/wrapper/maven-wrapper.jar
+!backend/.mvn/wrapper/maven-wrapper.properties
+
+# Node / Vite / TypeScript (Frontend)
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/.vite/
+frontend/*.local
+frontend/.eslintcache
+frontend/*.tsbuildinfo
+coverage/

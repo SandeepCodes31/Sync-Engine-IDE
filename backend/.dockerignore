@@ -1,0 +1,11 @@
+target/
+!target/.gitkeep
+.mvn/wrapper/*.jar
+.env
+.env.*
+!.env.example
+*.log
+logs/
+.git/
+.idea/
+*.iml
