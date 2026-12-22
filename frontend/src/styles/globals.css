@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #0b0d11;
+  --color-sidebar: #11141a;
+  --color-surface: #151922;
+  --color-surface-elevated: #1b202b;
+  --color-border: #232936;
+  --color-border-strong: #323b4d;
+  --color-ink: #f1f5f9;
+  --color-ink-muted: #94a3b8;
+  --color-ink-subtle: #64748b;
+  --color-accent: #38bdf8;
+  --color-accent-strong: #0284c7;
+  --color-accent-soft: rgba(56, 189, 248, 0.12);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+    accent-color: var(--color-accent);
+    scrollbar-color: var(--color-border-strong) var(--color-canvas);
+  }
+
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --color-canvas: #f8fafc;
+    --color-sidebar: #f1f5f9;
+    --color-surface: #ffffff;
+    --color-surface-elevated: #e2e8f0;
+    --color-border: #cbd5e1;
+    --color-border-strong: #94a3b8;
+    --color-ink: #0f172a;
+    --color-ink-muted: #475569;
+    --color-ink-subtle: #64748b;
+    --color-accent: #0284c7;
+    --color-accent-strong: #0369a1;
+    --color-accent-soft: rgba(2, 132, 199, 0.12);
+    scrollbar-color: #94a3b8 #f8fafc;
+  }
+
+  :root[data-density="compact"] {
+    font-size: 14px;
+  }
+
+  :root[data-reduced-motion="true"] *,
+  :root[data-reduced-motion="true"] *::before,
+  :root[data-reduced-motion="true"] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  html,
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  :where(a:any-link, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgba(4, 6, 10, 0.72);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
