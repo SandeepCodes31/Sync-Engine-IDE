@@ -1,0 +1,121 @@
+{
+  "title": "Sync Engine — Production Overview",
+  "uid": "sync-engine-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Backend Health (Scrape UP)",
+      "gridPos": { "x": 0, "y": 0, "w": 4, "h": 4 },
+      "targets": [{ "expr": "up{job=\"sync-engine-backend\"}", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Active WebSocket Connections",
+      "gridPos": { "x": 4, "y": 0, "w": 4, "h": 4 },
+      "targets": [{ "expr": "sync_engine_ws_active_connections", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Persistence Queue Depth",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 4 },
+      "targets": [{ "expr": "sync_engine_persistence_queue_depth", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Execution Queue Depth",
+      "gridPos": { "x": 12, "y": 0, "w": 4, "h": 4 },
+      "targets": [{ "expr": "sync_engine_execution_queue_depth", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "5xx API Error Ratio (%)",
+      "gridPos": { "x": 16, "y": 0, "w": 8, "h": 4 },
+      "fieldConfig": { "defaults": { "unit": "percent" } },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001)",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "JVM Heap Memory Used vs Max",
+      "gridPos": { "x": 0, "y": 4, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        { "expr": "sum(jvm_memory_used_bytes{area=\"heap\"})", "legendFormat": "Heap Used", "refId": "A" },
+        { "expr": "sum(jvm_memory_max_bytes{area=\"heap\"})", "legendFormat": "Heap Max", "refId": "B" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Process CPU & System Load",
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "percentunit" } },
+      "targets": [
+        { "expr": "process_cpu_usage", "legendFormat": "JVM Process CPU", "refId": "A" },
+        { "expr": "system_cpu_usage", "legendFormat": "Host/Container CPU", "refId": "B" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "HTTP Request Latency p95 (s)",
+      "gridPos": { "x": 0, "y": 11, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[5m])) by (le))",
+          "legendFormat": "HTTP p95",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "CRDT & Chat Operations / sec",
+      "gridPos": { "x": 12, "y": 11, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "rate(sync_engine_crdt_ops_applied_total[1m])", "legendFormat": "CRDT Applied /s", "refId": "A" },
+        { "expr": "rate(sync_engine_crdt_ops_persisted_total[1m])", "legendFormat": "CRDT Persisted /s", "refId": "B" },
+        { "expr": "rate(sync_engine_chat_messages_persisted_total[1m])", "legendFormat": "Chat Persisted /s", "refId": "C" }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "MongoDB, ACK & Redis p95 Latencies (ms)",
+      "gridPos": { "x": 0, "y": 18, "w": 12, "h": 7 },
+      "fieldConfig": { "defaults": { "unit": "ms" } },
+      "targets": [
+        { "expr": "sync_engine_mongo_persist_p95_ms", "legendFormat": "Mongo Persist p95", "refId": "A" },
+        { "expr": "sync_engine_ack_latency_p95_ms", "legendFormat": "Durable ACK p95", "refId": "B" },
+        { "expr": "sync_engine_redis_publish_p95_ms", "legendFormat": "Redis Publish p95", "refId": "C" }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Code Execution Duration p95 & Container Memory (cAdvisor)",
+      "gridPos": { "x": 12, "y": 18, "w": 12, "h": 7 },
+      "targets": [
+        { "expr": "sync_engine_execution_duration_p95_ms", "legendFormat": "Execution p95 (ms)", "refId": "A" },
+        { "expr": "sync_engine_executions_completed_total", "legendFormat": "Executions Completed", "refId": "B" },
+        { "expr": "container_memory_working_set_bytes{name=~\"sync-engine.*\"} / 1048576", "legendFormat": "{{name}} Mem (MiB)", "refId": "C" }
+      ]
+    }
+  ]
+}

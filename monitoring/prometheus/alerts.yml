@@ -1,0 +1,108 @@
+groups:
+  - name: sync_engine_operational_alerts
+    rules:
+      - alert: SyncEngineBackendDown
+        expr: up{job="sync-engine-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Sync Engine backend scrape target is unreachable"
+          description: "Prometheus cannot scrape backend:8080/actuator/prometheus for >1m."
+
+      - alert: SyncEngineHighApiErrorRate
+        expr: |
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001)
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High 5xx API error rate (>5%)"
+          description: "Server error ratio exceeded 5% over 5m window (Phase 19 baseline: 0%)."
+
+      - alert: SyncEngineHighApiLatencyP95
+        expr: |
+          histogram_quantile(0.95, sum(rate(http_server_requests_seconds_bucket[5m])) by (le)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "REST API p95 latency exceeded 500ms"
+          description: "Observed p95 latency above 500ms (Phase 19 non-login REST baseline: 4-90ms)."
+
+      - alert: SyncEngineHighJvmHeapUsage
+        expr: |
+          (
+            sum(jvm_memory_used_bytes{area="heap"})
+            /
+            clamp_min(sum(jvm_memory_max_bytes{area="heap"}), 1)
+          ) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM heap usage above 85%"
+          description: "Sustained JVM heap pressure may trigger GC pauses or OOM."
+
+      - alert: SyncEngineMongoPersistFailures
+        expr: increase(sync_engine_persistence_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MongoDB durable persistence write failures detected"
+          description: "sync_engine_persistence_failures_total increased in the last 5m."
+
+      - alert: SyncEnginePersistenceQueueGrowing
+        expr: sync_engine_persistence_queue_depth > 250
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RGA persistence queue depth above 250 operations"
+          description: "Async write-behind queue is backing up (Phase 19 healthy steady state: 0)."
+
+      - alert: SyncEngineMongoPersistLatencyHigh
+        expr: sync_engine_mongo_persist_p95_ms > 2000
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "MongoDB persistence batch p95 latency > 2000ms"
+          description: "Persistence latency breached the 2s target SLO."
+
+      - alert: SyncEngineRedisPublishLatencyHigh
+        expr: sync_engine_redis_publish_p95_ms > 250
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis Pub/Sub publish p95 latency > 250ms"
+          description: "Cross-instance fan-out latency degraded above 250ms (Phase 19 baseline: ~5.8ms)."
+
+      - alert: SyncEngineRateLimitSpike
+        expr: increase(sync_engine_rate_limit_violations_total[5m]) > 50
+        for: 2m
+        labels:
+          severity: info
+        annotations:
+          summary: "Elevated rate-limit rejections (>50 in 5m)"
+          description: "Verify whether abusive client traffic or aggressive retries occurred."
+
+      - alert: SyncEngineContainerMemoryHigh
+        expr: |
+          (
+            container_memory_working_set_bytes{name=~"sync-engine.*"}
+            /
+            clamp_min(container_spec_memory_limit_bytes{name=~"sync-engine.*"}, 1)
+          ) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container memory working set above 85% of limit"
+          description: "Container is approaching Docker mem_limit."

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: "Sync Engine Dashboards"
+    orgId: 1
+    folder: "Sync Engine"
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/dashboards
