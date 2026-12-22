@@ -1,0 +1,151 @@
+spring:
+  application:
+    name: sync-engine
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:backend/.env[.properties]
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  mongodb:
+    uri: ${MONGODB_URI}
+    database: ${MONGODB_DATABASE:sync_engine}
+  data:
+    mongodb:
+      auto-index-creation: true
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:3000ms}
+      timeout: ${REDIS_TIMEOUT:3000ms}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+      repositories:
+        enabled: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+
+app:
+  name: Sync Engine
+  version: 0.1.0
+  stage: Phase 4 - User Authentication & Security
+  jwt:
+    secret: ${JWT_SECRET:}
+    issuer: ${JWT_ISSUER:sync-engine}
+    audience: ${JWT_AUDIENCE:sync-engine-client}
+    access-token-expiration-ms: ${JWT_ACCESS_TOKEN_EXPIRATION:900000}
+    refresh-token-expiration-ms: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}
+  security:
+    login-max-attempts: ${AUTH_LOGIN_MAX_ATTEMPTS:25}
+    login-window-seconds: ${AUTH_LOGIN_WINDOW_SECONDS:60}
+    register-max-attempts: ${AUTH_REGISTER_MAX_ATTEMPTS:25}
+    register-window-seconds: ${AUTH_REGISTER_WINDOW_SECONDS:60}
+    refresh-max-attempts: ${AUTH_REFRESH_MAX_ATTEMPTS:40}
+    refresh-window-seconds: ${AUTH_REFRESH_WINDOW_SECONDS:60}
+    workspace-create-max-requests: ${WORKSPACE_CREATE_MAX_REQUESTS:30}
+    workspace-create-window-seconds: ${WORKSPACE_CREATE_WINDOW_SECONDS:60}
+  cookie:
+    refresh-name: sync_refresh_token
+    secure: ${COOKIE_SECURE:false}
+    same-site: ${COOKIE_SAME_SITE:Lax}
+    path: /api/v1/auth
+  cors:
+    allowed-origins:
+      - ${FRONTEND_ORIGIN:http://localhost:5173}
+      - ${FRONTEND_SECONDARY_ORIGIN:http://localhost:5174}
+  websocket:
+    max-connections-per-user: ${WS_MAX_CONNECTIONS_PER_USER:10}
+    max-rooms-per-connection: ${WS_MAX_ROOMS_PER_CONNECTION:20}
+    max-message-length: ${WS_MAX_MESSAGE_LENGTH:65536}
+    heartbeat-interval-ms: ${WS_HEARTBEAT_INTERVAL_MS:15000}
+    heartbeat-timeout-ms: ${WS_HEARTBEAT_TIMEOUT_MS:45000}
+    rate-limit-window-seconds: ${WS_RATE_LIMIT_WINDOW_SECONDS:10}
+    max-messages-per-window: ${WS_MAX_MESSAGES_PER_WINDOW:2000}
+    seen-message-cache-size: ${WS_SEEN_MESSAGE_CACHE_SIZE:2000}
+  rga:
+    snapshot-compaction-threshold: ${RGA_SNAPSHOT_COMPACTION_THRESHOLD:100}
+    persistence-workers: ${RGA_PERSISTENCE_WORKERS:8}
+  redis:
+    enabled: ${REDIS_ENABLED:true}
+    instance-id: ${SYNC_INSTANCE_ID:}
+    channel-prefix: ${REDIS_CHANNEL_PREFIX:sync-engine:v1}
+    key-prefix: ${REDIS_KEY_PREFIX:sync-engine:v1}
+    presence-ttl-seconds: ${REDIS_PRESENCE_TTL_SECONDS:45}
+    heartbeat-refresh-ms: ${REDIS_HEARTBEAT_REFRESH_MS:15000}
+    max-event-bytes: ${REDIS_MAX_EVENT_BYTES:131072}
+    publish-timeout-ms: ${REDIS_PUBLISH_TIMEOUT_MS:2000}
+  execution:
+    enabled: ${EXECUTION_ENABLED:true}
+    dev-diagnostics: ${EXECUTION_DEV_DIAGNOSTICS:true}
+    docker-binary: ${EXECUTION_DOCKER_BINARY:docker}
+    temp-base-dir: ${EXECUTION_TEMP_DIR:}
+    max-concurrent-executions: ${EXECUTION_MAX_CONCURRENT:4}
+    max-queued-executions: ${EXECUTION_MAX_QUEUED:12}
+    max-pending-per-user: ${EXECUTION_MAX_PENDING_PER_USER:2}
+    rate-limit-window-seconds: ${EXECUTION_RATE_LIMIT_WINDOW_SECONDS:60}
+    max-submissions-per-window: ${EXECUTION_MAX_SUBMISSIONS_PER_WINDOW:20}
+    default-timeout-ms: ${EXECUTION_TIMEOUT_MS:5000}
+    compile-timeout-ms: ${EXECUTION_COMPILE_TIMEOUT_MS:10000}
+    interactive-timeout-ms: ${EXECUTION_INTERACTIVE_TIMEOUT_MS:60000}
+    max-source-bytes: ${EXECUTION_MAX_SOURCE_BYTES:102400}
+    max-stdin-bytes: ${EXECUTION_MAX_STDIN_BYTES:32768}
+    max-output-bytes: ${EXECUTION_MAX_OUTPUT_BYTES:1048576}
+    cpus: ${EXECUTION_CPUS:1.0}
+    pids-limit: ${EXECUTION_PIDS_LIMIT:32}
+    capability-cache-ms: ${EXECUTION_CAPABILITY_CACHE_MS:10000}
+    java-image: ${EXECUTION_JAVA_IMAGE:eclipse-temurin:21-jdk-alpine}
+    java-memory-mb: ${EXECUTION_JAVA_MEMORY_MB:256}
+    python-image: ${EXECUTION_PYTHON_IMAGE:python:3.12-alpine}
+    python-memory-mb: ${EXECUTION_PYTHON_MEMORY_MB:128}
+    cpp-image: ${EXECUTION_CPP_IMAGE:gcc:14-bookworm}
+    cpp-memory-mb: ${EXECUTION_CPP_MEMORY_MB:256}
+    javascript-image: ${EXECUTION_JAVASCRIPT_IMAGE:node:22-alpine}
+    javascript-memory-mb: ${EXECUTION_JAVASCRIPT_MEMORY_MB:128}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+      status:
+        order: down,out-of-service,unknown,up,degraded
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+  health:
+    redis:
+      enabled: false
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: ${app.name}
+    description: Distributed real-time collaborative development platform
+    version: ${app.version}
+    stage: Under active development (${app.stage})
+
+logging:
+  level:
+    root: WARN
+    com.syncengine: INFO
+    org.springframework.web: INFO
+    org.springframework.security: WARN

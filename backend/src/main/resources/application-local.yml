@@ -1,0 +1,28 @@
+spring:
+  mongodb:
+    uri: ${MONGODB_URI:mongodb://localhost:27017}
+    database: ${MONGODB_DATABASE:sync_engine_local}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+
+app:
+  cookie:
+    secure: ${COOKIE_SECURE:false}
+    same-site: ${COOKIE_SAME_SITE:Lax}
+  redis:
+    enabled: ${REDIS_ENABLED:false}
+  execution:
+    enabled: ${EXECUTION_ENABLED:true}
+    dev-diagnostics: ${EXECUTION_DEV_DIAGNOSTICS:true}
+
+logging:
+  level:
+    root: WARN
+    com.syncengine: INFO
+    org.springframework.web: INFO

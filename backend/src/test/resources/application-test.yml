@@ -1,0 +1,61 @@
+spring:
+  mongodb:
+    uri: ${MONGODB_TEST_URI:mongodb://localhost:27017}
+    database: ${MONGODB_TEST_DATABASE:sync_engine_test}
+  data:
+    redis:
+      username: ""
+      password: ""
+      ssl:
+        enabled: false
+
+app:
+  jwt:
+    secret: ${JWT_TEST_SECRET:test-only-sync-engine-jwt-signing-secret-key-256bits-long}
+    access-token-expiration-ms: 900000
+    refresh-token-expiration-ms: 604800000
+  websocket:
+    max-connections-per-user: 10
+    max-rooms-per-connection: 20
+    max-message-length: 65536
+    heartbeat-interval-ms: 15000
+    heartbeat-timeout-ms: 45000
+    rate-limit-window-seconds: 10
+    max-messages-per-window: 600
+    seen-message-cache-size: 500
+  redis:
+    enabled: false
+    instance-id: ""
+    channel-prefix: sync-engine-test:v1
+    key-prefix: sync-engine-test:v1
+    presence-ttl-seconds: 30
+    heartbeat-refresh-ms: 10000
+    max-event-bytes: 131072
+    publish-timeout-ms: 2000
+  execution:
+    enabled: true
+    dev-diagnostics: false
+    docker-binary: docker
+    temp-base-dir: ""
+    max-concurrent-executions: 4
+    max-queued-executions: 12
+    max-pending-per-user: 4
+    rate-limit-window-seconds: 60
+    max-submissions-per-window: 50
+    default-timeout-ms: 5000
+    compile-timeout-ms: 10000
+    interactive-timeout-ms: 60000
+    max-source-bytes: 102400
+    max-stdin-bytes: 32768
+    max-output-bytes: 1048576
+    cpus: 1.0
+    pids-limit: 32
+    capability-cache-ms: 1000
+    java-image: eclipse-temurin:21-jdk-alpine
+    java-memory-mb: 256
+    python-image: python:3.12-alpine
+    python-memory-mb: 128
+    cpp-image: gcc:14-bookworm
+    cpp-memory-mb: 256
+    javascript-image: node:22-alpine
+    javascript-memory-mb: 128

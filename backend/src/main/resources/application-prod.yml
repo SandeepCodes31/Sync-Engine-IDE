@@ -1,0 +1,58 @@
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  mongodb:
+    uri: ${MONGODB_URI}
+    database: ${MONGODB_DATABASE:sync_engine}
+  data:
+    redis:
+      host: ${REDIS_HOST:}
+      port: ${REDIS_PORT:6379}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+
+app:
+  stage: Phase 20 - Production Ready
+  cookie:
+    secure: ${COOKIE_SECURE:true}
+    same-site: ${COOKIE_SAME_SITE:Lax}
+  cors:
+    allowed-origins:
+      - ${FRONTEND_ORIGIN}
+  redis:
+    enabled: ${REDIS_ENABLED:true}
+  execution:
+    enabled: ${EXECUTION_ENABLED:true}
+    dev-diagnostics: false
+    temp-base-dir: ${EXECUTION_TEMP_DIR:/tmp/sync-engine-exec}
+
+management:
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+      status:
+        order: down,out-of-service,unknown,up,degraded
+  info:
+    env:
+      enabled: false
+
+logging:
+  level:
+    root: WARN
+    com.syncengine: INFO
+    org.springframework.web: WARN
+    org.springframework.security: WARN
