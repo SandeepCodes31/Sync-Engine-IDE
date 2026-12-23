@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sun.net.httpserver.HttpServer;
+import com.syncengine.email.BrevoDiagnosticResult;
 import com.syncengine.email.BrevoEmailService;
 import com.syncengine.email.BrevoProperties;
 import com.syncengine.email.EmailSendResult;
@@ -134,16 +135,35 @@ class WorkspaceSharingEmailAndLinksTest {
 	@Test
 	void brevoEmailServiceSendsV3PayloadAndHandlesErrorsWithoutLeakingKey() throws Exception {
 		AtomicReference<String> capturedApiKey = new AtomicReference<>();
+		AtomicReference<String> capturedAuthHeader = new AtomicReference<>();
+		AtomicReference<String> capturedContentType = new AtomicReference<>();
 		AtomicReference<String> capturedBody = new AtomicReference<>();
+		AtomicReference<String> capturedPath = new AtomicReference<>();
 		AtomicInteger statusToReturn = new AtomicInteger(201);
 		AtomicReference<String> responseBody = new AtomicReference<>("{\"messageId\":\"<brevo-msg-42>\"}");
 
 		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.createContext("/v3/smtp/email", exchange -> {
+			capturedPath.set(exchange.getRequestURI().getPath());
 			capturedApiKey.set(exchange.getRequestHeaders().getFirst("api-key"));
+			capturedAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+			capturedContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
 			capturedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
 			byte[] out = responseBody.get().getBytes(StandardCharsets.UTF_8);
 			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.getResponseHeaders().add("sib-request-id", "req-trace-401-check");
+			exchange.sendResponseHeaders(statusToReturn.get(), out.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(out);
+			}
+		});
+		server.createContext("/v3/smtp/templates", exchange -> {
+			capturedApiKey.set(exchange.getRequestHeaders().getFirst("api-key"));
+			byte[] out = statusToReturn.get() == 200
+					? "{\"count\":0,\"templates\":[]}".getBytes(StandardCharsets.UTF_8)
+					: responseBody.get().getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.getResponseHeaders().add("sib-request-id", "req-diag-77");
 			exchange.sendResponseHeaders(statusToReturn.get(), out.length);
 			try (OutputStream os = exchange.getResponseBody()) {
 				os.write(out);
@@ -151,18 +171,24 @@ class WorkspaceSharingEmailAndLinksTest {
 		});
 		server.start();
 		try {
-			String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
-			BrevoProperties props = new BrevoProperties(
+			String baseUrlWithV3 = "http://127.0.0.1:" + server.getAddress().getPort() + "/v3/";
+			// Sanitizes accidental surrounding quotes, whitespace, newline, and trailing /v3 on base URL
+			BrevoProperties sanitizedProps = new BrevoProperties(
 					true,
-					"super-secret-brevo-key-value",
-					baseUrl,
+					"  \"xkeysib-super-secret-brevo-key-value\n\"  ",
+					baseUrlWithV3,
 					"noreply@verified-sync.dev",
 					"Sync Engine",
 					"https://sync-engine-ide.vercel.app",
-					2000,
-					3000);
-			BrevoEmailService client = new BrevoEmailService(props, objectMapper);
+					1500,
+					2000);
+			assertThat(sanitizedProps.baseUrl()).doesNotEndWith("/v3");
+			assertThat(sanitizedProps.apiKey()).isEqualTo("xkeysib-super-secret-brevo-key-value");
+			assertThat(sanitizedProps.keyFormatSummary()).isEqualTo("BREVO_V3_API_KEY");
 
+			BrevoEmailService client = new BrevoEmailService(sanitizedProps, objectMapper);
+
+			// 1 & 10. Valid key + successful send + verify headers & path
 			EmailSendResult ok = client.sendEmail(
 					"invitee@external.com",
 					null,
@@ -171,25 +197,109 @@ class WorkspaceSharingEmailAndLinksTest {
 					"Hello");
 			assertThat(ok.sent()).isTrue();
 			assertThat(ok.messageId()).isEqualTo("<brevo-msg-42>");
-			assertThat(capturedApiKey.get()).isEqualTo("super-secret-brevo-key-value");
+			assertThat(capturedPath.get()).isEqualTo("/v3/smtp/email");
+			assertThat(capturedApiKey.get()).isEqualTo("xkeysib-super-secret-brevo-key-value");
+			assertThat(capturedAuthHeader.get()).isNull();
+			assertThat(capturedContentType.get()).isEqualTo("application/json");
 			assertThat(capturedBody.get()).contains("noreply@verified-sync.dev");
 			assertThat(capturedBody.get()).contains("invitee@external.com");
 
+			// Connectivity check succeeds without sending an email
+			statusToReturn.set(200);
+			BrevoDiagnosticResult diagOk = client.verifyConnectivity();
+			assertThat(diagOk.authenticated()).isTrue();
+			assertThat(diagOk.status()).isEqualTo("AUTHENTICATED");
+			assertThat(diagOk.requestId()).isEqualTo("req-diag-77");
+
+			// 2 & 3. Missing / empty API key
+			BrevoEmailService missingClient = new BrevoEmailService(
+					new BrevoProperties(true, null, baseUrlWithV3, "a@b.com", "Sync", "https://app.test", 1000, 1000),
+					objectMapper);
+			assertThat(missingClient.sendEmail("u@b.com", null, "S", "<p>H</p>", "H").errorMessage())
+					.contains("BREVO_API_KEY missing");
+			assertThat(missingClient.verifyConnectivity().status()).isEqualTo("MISSING_API_KEY");
+
+			BrevoEmailService blankClient = new BrevoEmailService(
+					new BrevoProperties(true, "   \t\n  ", baseUrlWithV3, "a@b.com", "Sync", "https://app.test", 1000, 1000),
+					objectMapper);
+			assertThat(blankClient.verifyConnectivity().status()).isEqualTo("MISSING_API_KEY");
+
+			// 4. Detects SMTP key format mistake cleanly without calling remote
+			BrevoEmailService smtpKeyClient = new BrevoEmailService(
+					new BrevoProperties(true, "xsmtpsib-wrong-key-type", baseUrlWithV3, "a@b.com", "Sync", "https://app.test", 1000, 1000),
+					objectMapper);
+			assertThat(smtpKeyClient.sendEmail("u@b.com", null, "S", "<p>H</p>", "H").errorMessage())
+					.contains("SMTP key (xsmtpsib-...)");
+			assertThat(smtpKeyClient.verifyConnectivity().status()).isEqualTo("INVALID_KEY_TYPE");
+
+			// 5. HTTP 401: Key not found AND IP security rejection surface actionable details + ref without leaking key
 			statusToReturn.set(401);
-			responseBody.set("{\"message\":\"Key not found\"}");
+			responseBody.set("{\"message\":\"Key not found\",\"code\":\"unauthorized\"}");
 			EmailSendResult unauth = client.sendEmail("a@b.com", null, "Sub", "<p>Hi</p>", "Hi");
 			assertThat(unauth.sent()).isFalse();
 			assertThat(unauth.deliveryStatus()).isEqualTo("FAILED");
-			assertThat(unauth.errorMessage()).contains("401");
-			assertThat(unauth.errorMessage()).doesNotContain("super-secret-brevo-key-value");
+			assertThat(unauth.errorMessage()).contains("401").contains("Key not found").contains("req-trace-401-check");
+			assertThat(unauth.errorMessage()).doesNotContain("xkeysib-super-secret-brevo-key-value");
 
+			responseBody.set("{\"message\":\"You are not authorized to make calls from this IP 1.2.3.4\",\"code\":\"unauthorized\"}");
+			EmailSendResult ipBlocked = client.sendEmail("a@b.com", null, "Sub", "<p>Hi</p>", "Hi");
+			assertThat(ipBlocked.errorMessage()).contains("Authorized IPs").contains("1.2.3.4");
+
+			// 6. HTTP 403 permission scope error
+			statusToReturn.set(403);
+			responseBody.set("{\"message\":\"Access denied for transactional email\",\"code\":\"permission_denied\"}");
+			EmailSendResult forbidden = client.sendEmail("a@b.com", null, "Sub", "<p>Hi</p>", "Hi");
+			assertThat(forbidden.sent()).isFalse();
+			assertThat(forbidden.errorMessage()).contains("403").contains("Transactional email -> All");
+
+			// 7 & 12. HTTP 400 sender validation error & missing sender config
+			statusToReturn.set(400);
+			responseBody.set("{\"message\":\"sender email is not verified\",\"code\":\"invalid_parameter\"}");
+			EmailSendResult badSender = client.sendEmail("a@b.com", null, "Sub", "<p>Hi</p>", "Hi");
+			assertThat(badSender.sent()).isFalse();
+			assertThat(badSender.errorMessage()).contains("400").contains("sender email is not verified");
+
+			BrevoEmailService missingSenderClient = new BrevoEmailService(
+					new BrevoProperties(true, "xkeysib-valid", baseUrlWithV3, "", "Sync", "https://app.test", 1000, 1000),
+					objectMapper);
+			assertThat(missingSenderClient.sendEmail("u@b.com", null, "S", "<p>H</p>", "H").errorMessage())
+					.contains("BREVO_SENDER_EMAIL missing");
+
+			// 8. HTTP 429 rate limit
 			statusToReturn.set(429);
-			responseBody.set("{\"message\":\"Too many requests\"}");
+			responseBody.set("{\"message\":\"Too many requests\",\"code\":\"too_many_requests\"}");
 			EmailSendResult rateLimited = client.sendEmail("a@b.com", null, "Sub", "<p>Hi</p>", "Hi");
 			assertThat(rateLimited.sent()).isFalse();
 			assertThat(rateLimited.retryable()).isTrue();
+			assertThat(rateLimited.errorMessage()).contains("429");
 		} finally {
 			server.stop(0);
+		}
+	}
+
+	@Test
+	void brevoEmailServiceHandlesNetworkTimeoutCleanly() throws Exception {
+		HttpServer slowServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		slowServer.createContext("/v3/smtp/email", exchange -> {
+			try {
+				Thread.sleep(600);
+			} catch (InterruptedException ignored) {
+				Thread.currentThread().interrupt();
+			}
+			exchange.sendResponseHeaders(200, -1);
+		});
+		slowServer.start();
+		try {
+			String baseUrl = "http://127.0.0.1:" + slowServer.getAddress().getPort();
+			BrevoProperties shortTimeout = new BrevoProperties(
+					true, "xkeysib-timeout-probe", baseUrl, "noreply@sync.dev", "Sync", "https://app.test", 500, 150);
+			BrevoEmailService client = new BrevoEmailService(shortTimeout, objectMapper);
+			EmailSendResult timeoutResult = client.sendEmail("u@b.com", null, "Sub", "<p>Hi</p>", "Hi");
+			assertThat(timeoutResult.sent()).isFalse();
+			assertThat(timeoutResult.retryable()).isTrue();
+			assertThat(timeoutResult.errorMessage()).contains("timed out");
+		} finally {
+			slowServer.stop(0);
 		}
 	}
 
@@ -327,6 +437,41 @@ class WorkspaceSharingEmailAndLinksTest {
 
 		String failedId = objectMapper.readTree(failedEmailRes.getResponse().getContentAsString())
 				.path("data").path("id").asText();
+
+		// 11. Resending previously failed invitation succeeds and clears emailError cleanly
+		Mockito.when(emailService.sendEmail(
+						Mockito.eq("broken@outside.io"),
+						Mockito.any(),
+						Mockito.anyString(),
+						Mockito.anyString(),
+						Mockito.anyString()))
+				.thenReturn(EmailSendResult.ok("<msg-recovered-99>"));
+
+		mockMvc.perform(post("/api/v1/workspaces/" + workspace.getId() + "/invitations/" + failedId + "/resend")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerJwt))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.emailSent").value(true))
+				.andExpect(jsonPath("$.data.emailDeliveryStatus").value("SENT"))
+				.andExpect(jsonPath("$.data.resendCount").value(1));
+
+		// Diagnostic endpoint requires workspace OWNER/ADMIN auth and never leaks secrets
+		Mockito.when(emailService.verifyConnectivity()).thenReturn(new BrevoDiagnosticResult(
+				true, true, true, true, "AUTHENTICATED", 200, "BREVO_V3_API_KEY",
+				"/v3/smtp/templates?limit=1&offset=0", null, null, "req-1", "Brevo API authentication succeeded."));
+
+		mockMvc.perform(get("/api/v1/workspaces/" + workspace.getId() + "/invitations/diagnostics/email"))
+				.andExpect(status().isUnauthorized());
+
+		mockMvc.perform(get("/api/v1/workspaces/" + workspace.getId() + "/invitations/diagnostics/email")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + thirdJwt))
+				.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/api/v1/workspaces/" + workspace.getId() + "/invitations/diagnostics/email")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerJwt))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.data.authenticated").value(true))
+				.andExpect(jsonPath("$.data.apiKey").doesNotExist());
+
 		// Owner can revoke unregistered email invite cleanly (no NPE when inviteeUserId is null)
 		mockMvc.perform(delete("/api/v1/workspaces/" + workspace.getId() + "/invitations/" + failedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerJwt))

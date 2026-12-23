@@ -1,6 +1,7 @@
 package com.syncengine.sharing.service;
 
 import com.syncengine.activity.service.WorkspaceActivityService;
+import com.syncengine.email.BrevoDiagnosticResult;
 import com.syncengine.email.EmailSendResult;
 import com.syncengine.email.WorkspaceInvitationEmailService;
 import com.syncengine.exception.DuplicateResourceException;
@@ -396,6 +397,31 @@ public class WorkspaceInvitationService {
 
 		WorkspaceInvitationEntity saved = invitationRepository.save(invitation);
 		return WorkspaceInvitationResponse.from(saved);
+	}
+
+	public BrevoDiagnosticResult verifyEmailServiceDiagnostics(String workspaceId, String actorUserId) {
+		Workspace workspace = authorizationService.requireWorkspaceMember(workspaceId, actorUserId);
+		authorizationService.requireAnyRole(workspace, actorUserId, WorkspaceRole.OWNER, WorkspaceRole.ADMIN);
+
+		WorkspaceInvitationEmailService svc = emailServiceProvider != null
+				? emailServiceProvider.getIfAvailable()
+				: null;
+		if (svc == null) {
+			return new BrevoDiagnosticResult(
+					false,
+					false,
+					false,
+					false,
+					"UNAVAILABLE",
+					null,
+					"UNKNOWN",
+					"/v3/smtp/templates?limit=1&offset=0",
+					null,
+					null,
+					null,
+					"Email delivery service bean is not configured.");
+		}
+		return svc.verifyEmailServiceConnectivity();
 	}
 
 	public List<WorkspaceInvitationResponse> listWorkspaceInvitations(

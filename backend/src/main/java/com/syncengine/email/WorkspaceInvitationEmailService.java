@@ -122,6 +122,10 @@ public class WorkspaceInvitationEmailService {
 		return emailService.sendEmail(recipientEmail, recipientName, SUBJECT, html, text);
 	}
 
+	public BrevoDiagnosticResult verifyEmailServiceConnectivity() {
+		return emailService.verifyConnectivity();
+	}
+
 	private static String formatRoleLabel(WorkspaceRole role) {
 		if (role == null) {
 			return "Editor (Member)";

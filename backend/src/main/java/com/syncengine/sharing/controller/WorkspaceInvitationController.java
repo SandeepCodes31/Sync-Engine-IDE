@@ -2,6 +2,7 @@ package com.syncengine.sharing.controller;
 
 import com.syncengine.constants.ApiConstants;
 import com.syncengine.dto.response.ApiResponse;
+import com.syncengine.email.BrevoDiagnosticResult;
 import com.syncengine.security.SecurityUtils;
 import com.syncengine.sharing.dto.AcceptInvitationTokenRequest;
 import com.syncengine.sharing.dto.AcceptInvitationTokenResponse;
@@ -76,6 +77,19 @@ public class WorkspaceInvitationController {
 				workspaceId, SecurityUtils.getCurrentUserId());
 		return ResponseEntity.ok(ApiResponse.success(
 				"Workspace invitations retrieved successfully", invitations, dateTimeUtil.nowUtc()));
+	}
+
+	@GetMapping("/workspaces/{workspaceId}/invitations/diagnostics/email")
+	public ResponseEntity<ApiResponse<BrevoDiagnosticResult>> checkEmailServiceDiagnostics(
+			@PathVariable String workspaceId) {
+		BrevoDiagnosticResult diagnostic = invitationService.verifyEmailServiceDiagnostics(
+				workspaceId, SecurityUtils.getCurrentUserId());
+		return ResponseEntity.ok(ApiResponse.success(
+				diagnostic.authenticated()
+						? "Brevo email connectivity verified"
+						: "Brevo email diagnostic completed",
+				diagnostic,
+				dateTimeUtil.nowUtc()));
 	}
 
 	@DeleteMapping("/workspaces/{workspaceId}/invitations/{invitationId}")

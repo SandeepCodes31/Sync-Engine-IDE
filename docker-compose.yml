@@ -31,6 +31,12 @@ services:
       ONLINE_COMPILER_ENABLED: ${ONLINE_COMPILER_ENABLED:-true}
       ONLINE_COMPILER_BASE_URL: ${ONLINE_COMPILER_BASE_URL:-https://api.onlinecompiler.io}
       ONLINE_COMPILER_API_KEY: ${ONLINE_COMPILER_API_KEY:-}
+      BREVO_ENABLED: ${BREVO_ENABLED:-true}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      BREVO_BASE_URL: ${BREVO_BASE_URL:-https://api.brevo.com}
+      BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+      BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-Sync Engine}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost}
       METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-local-dev-scrape-token}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
