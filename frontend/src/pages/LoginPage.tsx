@@ -1,22 +1,24 @@
 import { Lock, Mail } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { BrandLockup } from '../components/ui/BrandLockup'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { ApiClientError } from '../services/apiClient'
 import { authService } from '../services/authService'
+import { notifySuccess } from '../utils/toast'
 
 interface LocationState {
-  from?: { pathname?: string }
+  from?: { pathname?: string; search?: string }
   registeredMessage?: string
 }
 
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
+  const [searchParams] = useSearchParams()
   const state = (location.state as LocationState | null) ?? null
 
   const [email, setEmail] = useState('')
@@ -55,7 +57,11 @@ export function LoginPage() {
     setIsSubmitting(true)
     try {
       await authService.login({ email: email.trim(), password })
-      const rawRedirect = state?.from?.pathname
+      const rawStateTarget = state?.from?.pathname
+        ? `${state.from.pathname}${state.from.search ?? ''}`
+        : null
+      const rawQueryRedirect = searchParams.get('redirect')
+      const rawRedirect = rawStateTarget ?? rawQueryRedirect
       const safeRedirect =
         typeof rawRedirect === 'string' &&
         rawRedirect.startsWith('/') &&
@@ -63,6 +69,7 @@ export function LoginPage() {
         !rawRedirect.includes('://')
           ? rawRedirect
           : '/dashboard'
+      notifySuccess('Signed in to Sync Engine.')
       navigate(safeRedirect, { replace: true })
     } catch (error) {
       if (error instanceof ApiClientError) {
@@ -152,6 +159,7 @@ export function LoginPage() {
           Don&apos;t have an account?{' '}
           <Link
             to="/register"
+            state={state ?? undefined}
             className="font-medium text-accent hover:underline"
           >
             Create an account

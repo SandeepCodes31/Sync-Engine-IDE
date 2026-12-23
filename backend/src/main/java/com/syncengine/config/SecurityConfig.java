@@ -103,6 +103,7 @@ public class SecurityConfig {
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
 						.requestMatchers(HttpMethod.GET, ApiConstants.API_V1_BASE + "/profile-photos/*").permitAll()
+						.requestMatchers(HttpMethod.GET, ApiConstants.API_V1_BASE + "/invitations/resolve").permitAll()
 						.requestMatchers(
 								ApiConstants.AUTH_BASE_PATH + "/register",
 								ApiConstants.AUTH_BASE_PATH + "/login",

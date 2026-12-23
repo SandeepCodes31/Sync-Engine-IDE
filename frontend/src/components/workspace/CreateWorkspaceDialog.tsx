@@ -3,6 +3,7 @@ import { useId, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useCreateWorkspaceMutation } from '../../hooks/useWorkspaces'
 import { ApiClientError } from '../../services/apiClient'
+import { notifyError, notifySuccess } from '../../utils/toast'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Input } from '../ui/Input'
@@ -69,19 +70,19 @@ export function CreateWorkspaceDialog({
       setDescription('')
       setFieldErrors({})
       onClose()
-      navigate(`/workspaces/${created.id}`, {
-        state: {
-          bannerMessage: `Workspace "${created.name}" created.`,
-        },
-      })
+      notifySuccess(`Workspace "${created.name}" created.`)
+      navigate(`/workspaces/${created.id}`)
     } catch (error) {
       if (error instanceof ApiClientError) {
         if (error.validationErrors) {
           setFieldErrors(error.validationErrors)
         }
         setFormError(error.message)
+        notifyError(error.message)
       } else {
-        setFormError('Unable to create workspace right now. Please try again.')
+        const msg = 'Unable to create workspace right now. Please try again.'
+        setFormError(msg)
+        notifyError(msg)
       }
     }
   }

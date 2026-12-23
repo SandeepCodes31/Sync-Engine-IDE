@@ -45,16 +45,29 @@ export type WorkspaceInvitationStatus =
   | 'REVOKED'
   | 'EXPIRED'
 
+export type WorkspaceInvitationType = 'DIRECT_USER' | 'EMAIL' | 'LINK'
+
 export interface WorkspaceInvitation {
   id: string
   workspaceId: string
   workspaceName: string
   inviterUserId: string
   inviterUsername: string
-  inviteeUserId: string
-  inviteeUsername: string
+  inviteeUserId: string | null
+  inviteeUsername: string | null
+  inviteeEmail?: string | null
+  invitationType?: WorkspaceInvitationType
   role: WorkspaceRole
   status: WorkspaceInvitationStatus
+  personalMessage?: string | null
+  reusable?: boolean
+  useCount?: number
+  emailSent?: boolean
+  emailSentAt?: string | null
+  emailDeliveryStatus?: string | null
+  emailError?: string | null
+  resendCount?: number
+  lastSentAt?: string | null
   createdAt: string
   expiresAt: string | null
   respondedAt: string | null
@@ -65,6 +78,40 @@ export interface CreateInvitationPayload {
   email?: string
   identifier?: string
   role: 'ADMIN' | 'MEMBER' | 'VIEWER'
+  personalMessage?: string
+}
+
+export interface CreateInvitationLinkPayload {
+  role: 'ADMIN' | 'MEMBER' | 'VIEWER'
+  expiresInHours?: number
+}
+
+export interface WorkspaceInvitationLink {
+  invitation: WorkspaceInvitation
+  inviteUrl: string
+}
+
+export interface ResolvedInvitation {
+  invitationId: string
+  invitationType: WorkspaceInvitationType
+  workspaceId: string
+  workspaceName: string
+  inviterUsername: string
+  role: WorkspaceRole
+  status: WorkspaceInvitationStatus
+  expiresAt: string | null
+  valid: boolean
+  requiresEmailMatch: boolean
+  maskedInviteeEmail: string | null
+  reason: string | null
+}
+
+export interface AcceptInvitationTokenResult {
+  workspaceId: string
+  workspaceName: string
+  role: WorkspaceRole
+  alreadyMember: boolean
+  invitation: WorkspaceInvitation
 }
 
 export type NotificationType =

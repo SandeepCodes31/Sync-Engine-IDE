@@ -153,22 +153,6 @@ export function HelpDocsPage() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
         <aside aria-label="Documentation categories" className="space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory('all')
-              navigate('/docs')
-            }}
-            className={`flex w-full items-center justify-between rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors ${
-              !activeTopic && selectedCategory === 'all'
-                ? 'border-accent/50 bg-accent-soft text-ink'
-                : 'border-transparent text-ink-muted hover:border-border hover:bg-surface hover:text-ink'
-            }`}
-          >
-            <span>All documentation</span>
-            <Badge variant="neutral">{HELP_DOC_TOPICS.length}</Badge>
-          </button>
-
           {HELP_DOC_CATEGORIES.map((category) => {
             const Icon = CATEGORY_ICONS[category.id]
             const count = HELP_DOC_TOPICS.filter(

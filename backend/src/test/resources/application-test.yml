@@ -52,3 +52,13 @@ app:
       memory-limit-mb: 512
       max-request-size-bytes: 131072
       rate-limit-per-minute: 100
+  email:
+    brevo:
+      enabled: false
+      api-key: ""
+      base-url: https://api.brevo.com
+      sender-email: test-noreply@syncengine.dev
+      sender-name: Sync Engine Test
+      public-app-url: http://localhost:5173
+      connect-timeout-ms: 2000
+      read-timeout-ms: 3000

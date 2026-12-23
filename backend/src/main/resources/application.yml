@@ -105,6 +105,16 @@ app:
       memory-limit-mb: ${ONLINE_COMPILER_MEMORY_LIMIT_MB:512}
       max-request-size-bytes: ${ONLINE_COMPILER_MAX_REQUEST_SIZE:131072}
       rate-limit-per-minute: ${ONLINE_COMPILER_RATE_LIMIT:50}
+  email:
+    brevo:
+      enabled: ${BREVO_ENABLED:true}
+      api-key: ${BREVO_API_KEY:}
+      base-url: ${BREVO_BASE_URL:https://api.brevo.com}
+      sender-email: ${BREVO_SENDER_EMAIL:}
+      sender-name: ${BREVO_SENDER_NAME:Sync Engine}
+      public-app-url: ${APP_PUBLIC_URL:${FRONTEND_ORIGIN:http://localhost:5173}}
+      connect-timeout-ms: ${BREVO_CONNECT_TIMEOUT:5000}
+      read-timeout-ms: ${BREVO_READ_TIMEOUT:10000}
 
 management:
   endpoints:

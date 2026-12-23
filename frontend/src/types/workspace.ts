@@ -42,7 +42,9 @@ export interface UpdateWorkspacePayload {
 }
 
 export interface AddWorkspaceMemberPayload {
-  email: string
+  userId?: string
+  email?: string
+  identifier?: string
   role?: 'ADMIN' | 'MEMBER' | 'VIEWER'
 }
 

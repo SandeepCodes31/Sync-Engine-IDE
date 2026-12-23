@@ -35,6 +35,7 @@ import {
 } from '../hooks/useWorkspaces'
 import type { SharedWorkspaceSummary, WorkspaceInvitation } from '../types/sharing'
 import { formatRelativeTime, formatShortDate } from '../utils/date'
+import { notifyError, notifySuccess } from '../utils/toast'
 
 function formatRoleLabel(role: string): string {
   switch (role) {
@@ -55,7 +56,6 @@ export function SharedWithMePage() {
 
   const [leaveTarget, setLeaveTarget] = useState<SharedWorkspaceSummary | null>(null)
   const [leaveError, setLeaveError] = useState<string | null>(null)
-  const [actionMessage, setActionMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const [processingInviteId, setProcessingInviteId] = useState<string | null>(null)
 
   useEffect(() => {
@@ -102,38 +102,28 @@ export function SharedWithMePage() {
   }
 
   const handleAcceptInvite = async (invite: WorkspaceInvitation) => {
-    setActionMessage(null)
     setProcessingInviteId(invite.id)
     try {
       await acceptInviteMutation.mutateAsync(invite.id)
-      setActionMessage({
-        type: 'success',
-        text: `Joined "${invite.workspaceName}" as ${invite.role}.`,
-      })
+      notifySuccess(`Joined "${invite.workspaceName}" as ${invite.role}.`)
     } catch (err) {
-      setActionMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to accept invitation.',
-      })
+      notifyError(
+        err instanceof Error ? err.message : 'Failed to accept invitation.',
+      )
     } finally {
       setProcessingInviteId(null)
     }
   }
 
   const handleRejectInvite = async (invite: WorkspaceInvitation) => {
-    setActionMessage(null)
     setProcessingInviteId(invite.id)
     try {
       await rejectInviteMutation.mutateAsync(invite.id)
-      setActionMessage({
-        type: 'success',
-        text: `Declined invitation to "${invite.workspaceName}".`,
-      })
+      notifySuccess(`Declined invitation to "${invite.workspaceName}".`)
     } catch (err) {
-      setActionMessage({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Failed to decline invitation.',
-      })
+      notifyError(
+        err instanceof Error ? err.message : 'Failed to decline invitation.',
+      )
     } finally {
       setProcessingInviteId(null)
     }
@@ -144,13 +134,12 @@ export function SharedWithMePage() {
     setLeaveError(null)
     try {
       await leaveWorkspaceMutation.mutateAsync(leaveTarget.id)
-      setActionMessage({
-        type: 'success',
-        text: `You left "${leaveTarget.name}".`,
-      })
+      notifySuccess(`You left "${leaveTarget.name}".`)
       setLeaveTarget(null)
     } catch (err) {
-      setLeaveError(err instanceof Error ? err.message : 'Failed to leave workspace.')
+      const msg = err instanceof Error ? err.message : 'Failed to leave workspace.'
+      setLeaveError(msg)
+      notifyError(msg)
     }
   }
 
@@ -187,19 +176,6 @@ export function SharedWithMePage() {
           </Link>
         </div>
       </div>
-
-      {actionMessage && (
-        <div
-          role={actionMessage.type === 'error' ? 'alert' : 'status'}
-          className={`rounded-md border px-4 py-2.5 text-xs ${
-            actionMessage.type === 'error'
-              ? 'border-red-500/40 bg-red-500/10 text-red-300'
-              : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-          }`}
-        >
-          {actionMessage.text}
-        </div>
-      )}
 
       {/* Real Summary Statistics */}
       <section aria-label="Shared workspace summary statistics" className="grid grid-cols-2 gap-3 sm:grid-cols-4">

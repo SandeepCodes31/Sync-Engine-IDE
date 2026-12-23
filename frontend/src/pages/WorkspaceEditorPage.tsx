@@ -73,6 +73,7 @@ import { revisionService } from '../services/revisionService'
 import { useAuthStore } from '../store/authStore'
 import { useEditorStore } from '../store/editorStore'
 import { useSettingsStore } from '../store/settingsStore'
+import { notifyWarning } from '../utils/toast'
 import type {
   ConnectionStatus,
   CrdtSyncStatus,
@@ -1263,12 +1264,8 @@ export function WorkspaceEditorPage() {
   useEffect(() => {
     if (!revokedAccessReason) return
     const timer = setTimeout(() => {
-      navigate('/shared', {
-        replace: true,
-        state: {
-          bannerMessage: 'You no longer have access to this workspace.',
-        },
-      })
+      notifyWarning('You no longer have access to this workspace.')
+      navigate('/shared', { replace: true })
     }, 2500)
     return () => clearTimeout(timer)
   }, [revokedAccessReason, navigate])

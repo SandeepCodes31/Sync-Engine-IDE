@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastContainer } from 'react-toastify'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationCenter } from '../components/notifications/NotificationCenter'
+import { dismissToast } from '../utils/toast'
 import { ShareWorkspaceDialog } from '../components/workspace/ShareWorkspaceDialog'
 import { useRealtimeSharingSync } from '../hooks/useSharing'
 import { SharedWithMePage } from '../pages/SharedWithMePage'
@@ -33,6 +35,7 @@ function renderWithQuery(ui: React.ReactNode, initialEntries = ['/shared']) {
     ...render(
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+        <ToastContainer position="top-right" autoClose={10000} theme="dark" />
       </QueryClientProvider>,
     ),
   }
@@ -41,6 +44,7 @@ function renderWithQuery(ui: React.ReactNode, initialEntries = ['/shared']) {
 describe('Shared With Me, Invitations, Sharing Dialog & Notification Center', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    dismissToast()
     useAuthStore.getState().setSession(
       {
         id: 'user-b',
@@ -50,6 +54,10 @@ describe('Shared With Me, Invitations, Sharing Dialog & Notification Center', ()
       },
       'jwt-user-b',
     )
+  })
+
+  afterEach(() => {
+    dismissToast()
   })
 
   it('loads real shared workspaces & pending invitations, accepts invite, and updates in real time on WS events', async () => {

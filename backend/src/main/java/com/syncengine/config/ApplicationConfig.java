@@ -1,5 +1,6 @@
 package com.syncengine.config;
 
+import com.syncengine.email.BrevoProperties;
 import com.syncengine.execution.config.ExecutionProperties;
 import com.syncengine.execution.config.OnlineCompilerProperties;
 import com.syncengine.redis.config.RedisDistributedProperties;
@@ -20,7 +21,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 	WebSocketProperties.class,
 	RedisDistributedProperties.class,
 	ExecutionProperties.class,
-	OnlineCompilerProperties.class
+	OnlineCompilerProperties.class,
+	BrevoProperties.class
 })
 public class ApplicationConfig {
 

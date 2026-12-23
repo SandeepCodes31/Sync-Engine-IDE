@@ -12,7 +12,7 @@ import {
   Users,
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { formatExactTimestamp } from '../components/activity/activityFormatters'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -25,10 +25,6 @@ import { useAppStore } from '../store/appStore'
 import { useAuthStore } from '../store/authStore'
 import type { ActivityItem } from '../types/activity'
 import { formatRelativeTime, formatShortDate, getIndianTimeGreeting } from '../utils/date'
-
-interface LocationState {
-  bannerMessage?: string
-}
 
 function resolveActivityTarget(item: ActivityItem): string | null {
   if (item.eventType === 'WORKSPACE_DELETED' || item.eventType === 'MEMBER_LEFT') {
@@ -56,8 +52,6 @@ function resolveActivityTarget(item: ActivityItem): string | null {
 export function DashboardPage() {
   const openModal = useAppStore((s) => s.openModal)
   const user = useAuthStore((s) => s.user)
-  const location = useLocation()
-  const state = (location.state as LocationState | null) ?? null
   const [greeting, setGreeting] = useState(() => getIndianTimeGreeting())
 
   const {
@@ -176,15 +170,6 @@ export function DashboardPage() {
           </Button>
         </div>
       </section>
-
-      {state?.bannerMessage && (
-        <div
-          role="status"
-          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
-        >
-          {state.bannerMessage}
-        </div>
-      )}
 
       {/* SECTION B — Collaboration & Platform Statistics */}
       {overviewMetrics.length > 0 && (

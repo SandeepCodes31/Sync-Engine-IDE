@@ -141,6 +141,25 @@ public class SecurityRateLimitService {
 				"settings_password_change");
 	}
 
+	public void checkInvitationCreateAllowed(String userId) {
+		enforceLimit(
+				"sharing:invite:create:user:" + userId,
+				25,
+				60,
+				"Too many workspace invitations or link requests. Please slow down.",
+				"sharing_invitation_create");
+	}
+
+	public void checkInvitationTokenAllowed(HttpServletRequest request, String actorKey) {
+		String clientIp = extractClientIp(request);
+		enforceLimit(
+				"sharing:invite:token:" + hashKeyPart(clientIp + ":" + (actorKey == null ? "anon" : actorKey)),
+				30,
+				60,
+				"Too many invitation link attempts. Please try again shortly.",
+				"sharing_invitation_token");
+	}
+
 	private void enforceLimit(
 			String bucketKey,
 			int maxRequests,

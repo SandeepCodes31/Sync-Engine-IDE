@@ -21,6 +21,7 @@ import type {
   ActivityItem,
   ActivitySummary as ActivitySummaryData,
 } from '../types/activity'
+import { notifyError, notifySuccess } from '../utils/toast'
 
 const INITIAL_FILTERS: ActivityFilterState = {
   search: '',
@@ -74,6 +75,7 @@ export function RecentActivityPage() {
   const [selectedItem, setSelectedItem] = useState<ActivityItem | null>(null)
   const [navigatingId, setNavigatingId] = useState<string | null>(null)
   const [navigationAlert, setNavigationAlert] = useState<string | null>(null)
+  const [isRefreshing, setIsRefreshing] = useState(false)
 
   useEffect(() => {
     document.title = 'Sync Engine'
@@ -124,12 +126,14 @@ export function RecentActivityPage() {
   const {
     data: summaryData,
     isLoading: isSummaryLoading,
+    isFetching: isSummaryFetching,
     refetch: refetchSummary,
   } = useActivitySummaryQuery(filters.workspaceId || undefined)
 
   const {
     data: feedData,
     isLoading: isFeedLoading,
+    isFetching: isFeedFetching,
     isError: isFeedError,
     error: feedError,
     hasNextPage,
@@ -159,11 +163,28 @@ export function RecentActivityPage() {
     setDebouncedSearch('')
   }, [])
 
-  const handleRefresh = useCallback(() => {
+  const isRefreshActive = isRefreshing || isSummaryFetching || isFeedFetching
+
+  const handleRefresh = useCallback(async () => {
+    if (isRefreshActive) return
     setNavigationAlert(null)
-    void refetchSummary()
-    void refetchFeed()
-  }, [refetchFeed, refetchSummary])
+    setIsRefreshing(true)
+    try {
+      const [summaryRes, feedRes] = await Promise.all([
+        refetchSummary(),
+        refetchFeed(),
+      ])
+      if (summaryRes.isError || feedRes.isError) {
+        notifyError('Failed to refresh recent activity. Please try again.')
+      } else {
+        notifySuccess('Recent activity updated.', { toastId: 'recent-activity-refresh' })
+      }
+    } catch {
+      notifyError('Failed to refresh recent activity. Please try again.')
+    } finally {
+      setIsRefreshing(false)
+    }
+  }, [isRefreshActive, refetchFeed, refetchSummary])
 
   const handleNavigate = useCallback(
     async (item: ActivityItem) => {
@@ -234,7 +255,6 @@ export function RecentActivityPage() {
                 {connectionState === 'CONNECTED' ? 'Live stream active' : 'Sync standby'}
               </span>
             </Badge>
-            <Badge variant="neutral">MongoDB audit trail</Badge>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">
             Recent activity
@@ -249,10 +269,15 @@ export function RecentActivityPage() {
             type="button"
             variant="secondary"
             size="sm"
-            leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={handleRefresh}
+            disabled={isRefreshActive}
+            leadingIcon={
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isRefreshActive ? 'animate-spin' : ''}`}
+              />
+            }
+            onClick={() => void handleRefresh()}
           >
-            Refresh
+            {isRefreshActive ? 'Refreshing...' : 'Refresh'}
           </Button>
         </div>
       </header>

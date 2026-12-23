@@ -1,16 +1,24 @@
 import { Lock, Mail, User } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { BrandLockup } from '../components/ui/BrandLockup'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { Input } from '../components/ui/Input'
 import { ApiClientError } from '../services/apiClient'
 import { authService } from '../services/authService'
+import { notifySuccess } from '../utils/toast'
+
+interface LocationState {
+  from?: { pathname?: string; search?: string }
+}
 
 export function RegistrationPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  const state = (location.state as LocationState | null) ?? null
 
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
@@ -73,9 +81,16 @@ export function RegistrationPage() {
         password,
         confirmPassword,
       })
+      const redirectParam = searchParams.get('redirect')
+      notifySuccess('Account created successfully. Sign in to continue.')
       navigate('/login', {
         replace: true,
         state: {
+          from:
+            state?.from ??
+            (redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
+              ? { pathname: redirectParam }
+              : undefined),
           registeredMessage: 'Account created successfully. Sign in to continue.',
         },
       })
@@ -184,7 +199,11 @@ export function RegistrationPage() {
 
         <p className="text-center text-xs text-ink-muted">
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-accent hover:underline">
+          <Link
+            to="/login"
+            state={state ?? undefined}
+            className="font-medium text-accent hover:underline"
+          >
             Sign in
           </Link>
         </p>

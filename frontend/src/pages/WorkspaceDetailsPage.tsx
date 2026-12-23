@@ -13,7 +13,7 @@ import {
 } from 'lucide-react'
 import type { FormEvent } from 'react'
 import { useEffect, useId, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Avatar } from '../components/ui/Avatar'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
@@ -23,6 +23,7 @@ import { Input } from '../components/ui/Input'
 import { ShareWorkspaceDialog } from '../components/workspace/ShareWorkspaceDialog'
 import { WebSocketDiagnosticsCard } from '../components/websocket/WebSocketDiagnosticsCard'
 import {
+  useResendInvitationMutation,
   useRevokeInvitationMutation,
   useWorkspaceInvitationsQuery,
 } from '../hooks/useSharing'
@@ -39,16 +40,11 @@ import { ApiClientError } from '../services/apiClient'
 import { useAuthStore } from '../store/authStore'
 import type { WorkspaceMember } from '../types/workspace'
 import { formatShortDate } from '../utils/date'
-
-interface LocationState {
-  bannerMessage?: string
-}
+import { notifyError, notifySuccess, notifyWarning } from '../utils/toast'
 
 export function WorkspaceDetailsPage() {
   const { workspaceId = '' } = useParams<{ workspaceId: string }>()
   const navigate = useNavigate()
-  const location = useLocation()
-  const locationState = (location.state as LocationState | null) ?? null
   const currentUser = useAuthStore((s) => s.user)
 
   const { data: workspace, isLoading, isError, error } =
@@ -63,9 +59,7 @@ export function WorkspaceDetailsPage() {
   const descriptionFieldId = useId()
 
   const [memberEmail, setMemberEmail] = useState('')
-  const [memberError, setMemberError] = useState<string | null>(null)
-  const [memberSuccess, setMemberSuccess] = useState<string | null>(null)
-  const [settingsSuccess, setSettingsSuccess] = useState<string | null>(null)
+  const [memberEmailError, setMemberEmailError] = useState<string | null>(null)
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false)
@@ -83,6 +77,7 @@ export function WorkspaceDetailsPage() {
     Boolean(workspace && canManageInvites),
   )
   const revokeInvitationMutation = useRevokeInvitationMutation(workspaceId)
+  const resendInvitationMutation = useResendInvitationMutation(workspaceId)
 
   useEffect(() => {
     document.title = 'Sync Engine'
@@ -142,21 +137,20 @@ export function WorkspaceDetailsPage() {
 
   const handleAddMember = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    setMemberError(null)
-    setMemberSuccess(null)
+    setMemberEmailError(null)
 
     const trimmedEmail = memberEmail.trim()
     if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setMemberError('Enter a valid registered user email address')
+      setMemberEmailError('Enter a valid registered user email address')
       return
     }
 
     try {
       const added = await addMemberMutation.mutateAsync({ email: trimmedEmail })
       setMemberEmail('')
-      setMemberSuccess(`Added @${added.username} as MEMBER.`)
+      notifySuccess(`Added @${added.username} as ${added.role}.`)
     } catch (err) {
-      setMemberError(
+      notifyError(
         err instanceof Error ? err.message : 'Failed to add member.',
       )
     }
@@ -166,16 +160,14 @@ export function WorkspaceDetailsPage() {
     targetUserId: string,
     role: 'ADMIN' | 'MEMBER' | 'VIEWER',
   ) => {
-    setMemberError(null)
-    setMemberSuccess(null)
     try {
       const updated = await updateRoleMutation.mutateAsync({
         userId: targetUserId,
         payload: { role },
       })
-      setMemberSuccess(`Updated @${updated.username} role to ${updated.role}.`)
+      notifySuccess(`Updated @${updated.username} role to ${updated.role}.`)
     } catch (err) {
-      setMemberError(
+      notifyError(
         err instanceof Error ? err.message : 'Failed to update member role.',
       )
     }
@@ -186,7 +178,7 @@ export function WorkspaceDetailsPage() {
     setDestructiveError(null)
     try {
       await removeMemberMutation.mutateAsync(memberToRemove.userId)
-      setMemberSuccess(`Removed @${memberToRemove.username} from workspace.`)
+      notifySuccess(`Removed @${memberToRemove.username} from workspace.`)
       setMemberToRemove(null)
     } catch (err) {
       setDestructiveError(
@@ -199,12 +191,8 @@ export function WorkspaceDetailsPage() {
     setDestructiveError(null)
     try {
       await deleteWorkspaceMutation.mutateAsync(workspace.id)
-      navigate('/dashboard', {
-        replace: true,
-        state: {
-          bannerMessage: `Workspace "${workspace.name}" was deleted.`,
-        },
-      })
+      notifySuccess(`Workspace "${workspace.name}" was deleted.`)
+      navigate('/dashboard', { replace: true })
     } catch (err) {
       setDestructiveError(
         err instanceof Error ? err.message : 'Failed to delete workspace.',
@@ -216,12 +204,8 @@ export function WorkspaceDetailsPage() {
     setDestructiveError(null)
     try {
       await leaveWorkspaceMutation.mutateAsync(workspace.id)
-      navigate('/dashboard', {
-        replace: true,
-        state: {
-          bannerMessage: `You left "${workspace.name}".`,
-        },
-      })
+      notifySuccess(`You left "${workspace.name}".`)
+      navigate('/dashboard', { replace: true })
     } catch (err) {
       setDestructiveError(
         err instanceof Error ? err.message : 'Failed to leave workspace.',
@@ -293,15 +277,6 @@ export function WorkspaceDetailsPage() {
         </div>
       </div>
 
-      {locationState?.bannerMessage && (
-        <div
-          role="status"
-          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300"
-        >
-          {locationState.bannerMessage}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card className="space-y-5 lg:col-span-2">
           <div className="flex items-center justify-between gap-2">
@@ -313,24 +288,6 @@ export function WorkspaceDetailsPage() {
             </div>
             <Badge variant="neutral">{workspace.members.length} total</Badge>
           </div>
-
-          {memberError && (
-            <div
-              role="alert"
-              className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-            >
-              {memberError}
-            </div>
-          )}
-
-          {memberSuccess && (
-            <div
-              role="status"
-              className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
-            >
-              {memberSuccess}
-            </div>
-          )}
 
           {isOwnerOrAdmin && (
             <form
@@ -345,7 +302,11 @@ export function WorkspaceDetailsPage() {
                   name="memberEmail"
                   placeholder="collaborator@example.com"
                   value={memberEmail}
-                  onChange={(e) => setMemberEmail(e.target.value)}
+                  error={memberEmailError ?? undefined}
+                  onChange={(e) => {
+                    setMemberEmail(e.target.value)
+                    setMemberEmailError(null)
+                  }}
                 />
               </div>
               <Button
@@ -455,47 +416,97 @@ export function WorkspaceDetailsPage() {
                 </Badge>
               </div>
               <ul className="divide-y divide-border rounded-md border border-border bg-canvas/40">
-                {pendingInvitations.map((inv) => (
-                  <li
-                    key={inv.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-medium text-ink">
-                        @{inv.inviteeUsername}
-                      </span>{' '}
-                      <Badge variant="neutral">{inv.role}</Badge>
-                      <span className="ml-2 text-[11px] text-ink-subtle">
-                        Invited {formatShortDate(inv.createdAt)}
-                      </span>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={revokeInvitationMutation.isPending}
-                      leadingIcon={<X className="h-3 w-3" />}
-                      onClick={async () => {
-                        setMemberError(null)
-                        setMemberSuccess(null)
-                        try {
-                          await revokeInvitationMutation.mutateAsync(inv.id)
-                          setMemberSuccess(
-                            `Revoked pending invitation for @${inv.inviteeUsername}.`,
-                          )
-                        } catch (err) {
-                          setMemberError(
-                            err instanceof Error
-                              ? err.message
-                              : 'Failed to revoke invitation.',
-                          )
-                        }
-                      }}
-                      className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+                {pendingInvitations.map((inv) => {
+                  const targetLabel = inv.inviteeUsername
+                    ? `@${inv.inviteeUsername}`
+                    : inv.inviteeEmail ?? 'Pending invite'
+                  const isEmailInvite =
+                    inv.invitationType === 'EMAIL' || Boolean(inv.inviteeEmail)
+                  return (
+                    <li
+                      key={inv.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
                     >
-                      Revoke
-                    </Button>
-                  </li>
-                ))}
+                      <div className="min-w-0">
+                        <span className="font-medium text-ink">
+                          {targetLabel}
+                        </span>{' '}
+                        <Badge variant="neutral">{inv.role}</Badge>
+                        {isEmailInvite && (
+                          <Badge
+                            variant={inv.emailSent ? 'accent' : 'planned'}
+                            className="ml-1.5"
+                          >
+                            {inv.emailSent ? 'Email sent' : 'Email failed'}
+                          </Badge>
+                        )}
+                        <span className="ml-2 text-[11px] text-ink-subtle">
+                          Invited {formatShortDate(inv.createdAt)}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {isEmailInvite && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={resendInvitationMutation.isPending}
+                            onClick={async () => {
+                              try {
+                                const updated =
+                                  await resendInvitationMutation.mutateAsync(
+                                    inv.id,
+                                  )
+                                if (updated.emailSent) {
+                                  notifySuccess(
+                                    `Invitation email resent to ${targetLabel}.`,
+                                  )
+                                } else {
+                                  notifyWarning(
+                                    `Resend attempted for ${targetLabel}: ${
+                                      updated.emailError ?? 'Email delivery failed.'
+                                    }`,
+                                  )
+                                }
+                              } catch (err) {
+                                notifyError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Failed to resend invitation.',
+                                )
+                              }
+                            }}
+                            className="text-accent hover:bg-accent/10"
+                          >
+                            Resend
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={revokeInvitationMutation.isPending}
+                          leadingIcon={<X className="h-3 w-3" />}
+                          onClick={async () => {
+                            try {
+                              await revokeInvitationMutation.mutateAsync(inv.id)
+                              notifySuccess(
+                                `Revoked pending invitation for ${targetLabel}.`,
+                              )
+                            } catch (err) {
+                              notifyError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Failed to revoke invitation.',
+                              )
+                            }
+                          }}
+                          className="text-red-400 hover:bg-red-500/10 hover:text-red-300"
+                        >
+                          Revoke
+                        </Button>
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
@@ -517,11 +528,9 @@ export function WorkspaceDetailsPage() {
                 initialDescription={workspace.description ?? ''}
                 descriptionFieldId={descriptionFieldId}
                 isPending={updateWorkspaceMutation.isPending}
-                successMessage={settingsSuccess}
                 onSave={async (payload) => {
-                  setSettingsSuccess(null)
                   await updateWorkspaceMutation.mutateAsync(payload)
-                  setSettingsSuccess('Workspace settings saved.')
+                  notifySuccess('Workspace settings saved.')
                 }}
               />
             ) : (
@@ -637,7 +646,6 @@ interface WorkspaceSettingsFormProps {
   initialDescription: string
   descriptionFieldId: string
   isPending: boolean
-  successMessage: string | null
   onSave: (payload: { name: string; description: string }) => Promise<void>
 }
 
@@ -646,7 +654,6 @@ function WorkspaceSettingsForm({
   initialDescription,
   descriptionFieldId,
   isPending,
-  successMessage,
   onSave,
 }: WorkspaceSettingsFormProps) {
   const [name, setName] = useState(initialName)
@@ -687,15 +694,6 @@ function WorkspaceSettingsForm({
           className="rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
         >
           {error}
-        </div>
-      )}
-
-      {successMessage && (
-        <div
-          role="status"
-          className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
-        >
-          {successMessage}
         </div>
       )}
 

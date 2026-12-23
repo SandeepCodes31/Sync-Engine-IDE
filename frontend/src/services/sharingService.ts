@@ -1,11 +1,15 @@
 import type { ApiResponse } from '../types/api'
 import type {
+  AcceptInvitationTokenResult,
+  CreateInvitationLinkPayload,
   CreateInvitationPayload,
   NotificationItem,
   NotificationPage,
+  ResolvedInvitation,
   UnreadNotificationCount,
   UserSearchResult,
   WorkspaceInvitation,
+  WorkspaceInvitationLink,
 } from '../types/sharing'
 import { apiRequest } from './apiClient'
 
@@ -68,6 +72,102 @@ export const sharingService = {
       `/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}`,
       {
         method: 'DELETE',
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async resendInvitation(
+    workspaceId: string,
+    invitationId: string,
+  ): Promise<WorkspaceInvitation> {
+    const result = await apiRequest<ApiResponse<WorkspaceInvitation>>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+      {
+        method: 'POST',
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async createInvitationLink(
+    workspaceId: string,
+    payload: CreateInvitationLinkPayload,
+  ): Promise<WorkspaceInvitationLink> {
+    const result = await apiRequest<ApiResponse<WorkspaceInvitationLink>>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/invitation-links`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async listInvitationLinks(
+    workspaceId: string,
+  ): Promise<WorkspaceInvitation[]> {
+    const result = await apiRequest<ApiResponse<WorkspaceInvitation[]>>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/invitation-links`,
+      {
+        method: 'GET',
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async regenerateInvitationLink(
+    workspaceId: string,
+    invitationId: string,
+    payload?: CreateInvitationLinkPayload,
+  ): Promise<WorkspaceInvitationLink> {
+    const result = await apiRequest<ApiResponse<WorkspaceInvitationLink>>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/invitation-links/${encodeURIComponent(invitationId)}/regenerate`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload ?? {}),
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async revokeInvitationLink(
+    workspaceId: string,
+    invitationId: string,
+  ): Promise<WorkspaceInvitation> {
+    const result = await apiRequest<ApiResponse<WorkspaceInvitation>>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/invitation-links/${encodeURIComponent(invitationId)}`,
+      {
+        method: 'DELETE',
+        authenticated: true,
+      },
+    )
+    return result.data
+  },
+
+  async resolveInvitationToken(token: string): Promise<ResolvedInvitation> {
+    const params = new URLSearchParams({ token })
+    const result = await apiRequest<ApiResponse<ResolvedInvitation>>(
+      `/invitations/resolve?${params.toString()}`,
+      {
+        method: 'GET',
+        authenticated: false,
+      },
+    )
+    return result.data
+  },
+
+  async acceptInvitationToken(token: string): Promise<AcceptInvitationTokenResult> {
+    const result = await apiRequest<ApiResponse<AcceptInvitationTokenResult>>(
+      '/invitations/accept-token',
+      {
+        method: 'POST',
+        body: JSON.stringify({ token }),
         authenticated: true,
       },
     )

@@ -2,8 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastContainer } from 'react-toastify'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppRoutes } from '../routes/AppRoutes'
+import { dismissToast } from '../utils/toast'
 import { ShareWorkspaceDialog } from '../components/workspace/ShareWorkspaceDialog'
 import { settingsService } from '../services/settingsService'
 import { useAppStore } from '../store/appStore'
@@ -26,6 +28,7 @@ function renderSettingsRoute(initialEntry = '/settings') {
         <MemoryRouter initialEntries={[initialEntry]}>
           <AppRoutes />
         </MemoryRouter>
+        <ToastContainer position="top-right" autoClose={10000} theme="dark" />
       </QueryClientProvider>,
     ),
   }
@@ -93,6 +96,7 @@ function makeBundle(overrides?: Partial<SettingsBundle>): SettingsBundle {
 describe('Settings Feature Frontend', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    dismissToast()
     localStorage.clear()
     document.documentElement.dataset.theme = 'dark'
     useAppStore.setState({ isMobileSidebarOpen: false, activeModal: null })
@@ -112,6 +116,10 @@ describe('Settings Feature Frontend', () => {
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
     )
+  })
+
+  afterEach(() => {
+    dismissToast()
   })
 
   it('renders live Settings page with 6 categories and removes Planned badge from Sidebar', async () => {

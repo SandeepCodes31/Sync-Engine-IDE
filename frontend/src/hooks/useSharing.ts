@@ -4,6 +4,7 @@ import { sharingService } from '../services/sharingService'
 import { useAuthStore } from '../store/authStore'
 import { useSettingsStore } from '../store/settingsStore'
 import type {
+  CreateInvitationLinkPayload,
   CreateInvitationPayload,
   NotificationItem,
   NotificationPage,
@@ -21,6 +22,8 @@ export const sharingKeys = {
   myInvitations: () => [...sharingKeys.all, 'my-invitations'] as const,
   workspaceInvitations: (workspaceId: string) =>
     [...sharingKeys.all, 'workspace-invitations', workspaceId] as const,
+  workspaceLinks: (workspaceId: string) =>
+    [...sharingKeys.all, 'workspace-links', workspaceId] as const,
   notificationsAll: () => [...sharingKeys.all, 'notifications'] as const,
   notifications: (unreadOnly: boolean) =>
     [...sharingKeys.all, 'notifications', { unreadOnly }] as const,
@@ -114,6 +117,74 @@ export function useRevokeInvitationMutation(workspaceId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: sharingKeys.workspaceInvitations(workspaceId),
+      })
+    },
+  })
+}
+
+export function useResendInvitationMutation(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      sharingService.resendInvitation(workspaceId, invitationId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: sharingKeys.workspaceInvitations(workspaceId),
+      })
+    },
+  })
+}
+
+export function useWorkspaceInvitationLinksQuery(
+  workspaceId: string | undefined,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: sharingKeys.workspaceLinks(workspaceId ?? ''),
+    queryFn: () => sharingService.listInvitationLinks(workspaceId!),
+    enabled: Boolean(workspaceId) && enabled,
+  })
+}
+
+export function useCreateInvitationLinkMutation(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: CreateInvitationLinkPayload) =>
+      sharingService.createInvitationLink(workspaceId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: sharingKeys.workspaceLinks(workspaceId),
+      })
+    },
+  })
+}
+
+export function useRegenerateInvitationLinkMutation(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      invitationId,
+      payload,
+    }: {
+      invitationId: string
+      payload?: CreateInvitationLinkPayload
+    }) => sharingService.regenerateInvitationLink(workspaceId, invitationId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: sharingKeys.workspaceLinks(workspaceId),
+      })
+    },
+  })
+}
+
+export function useRevokeInvitationLinkMutation(workspaceId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      sharingService.revokeInvitationLink(workspaceId, invitationId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: sharingKeys.workspaceLinks(workspaceId),
       })
     },
   })

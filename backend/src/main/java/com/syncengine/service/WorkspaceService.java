@@ -337,9 +337,9 @@ public class WorkspaceService {
 			throw new AccessDeniedException("Only the workspace owner can assign ADMIN role");
 		}
 
-		User targetUser = userService.getActiveUserByEmail(request.email());
+		User targetUser = resolveDirectMemberTarget(request);
 		if (targetUser == null) {
-			throw new ResourceNotFoundException("No registered user found with that email");
+			throw new ResourceNotFoundException("No registered account found. You can invite this person by email.");
 		}
 
 		if (workspace.hasMember(targetUser.getId())) {
@@ -881,5 +881,18 @@ public class WorkspaceService {
 				owner.getId(),
 				owner.getUsername(),
 				new CreateFileRequest(fileName, null, lang, content));
+	}
+
+	private User resolveDirectMemberTarget(AddWorkspaceMemberRequest request) {
+		if (request.userId() != null) {
+			return userService.getActiveUserById(request.userId());
+		}
+		if (request.identifier() != null) {
+			return userService.getActiveUserByIdentifier(request.identifier());
+		}
+		if (request.email() != null) {
+			return userService.getActiveUserByEmail(request.email());
+		}
+		throw new IllegalArgumentException("User ID, username, or email is required");
 	}
 }

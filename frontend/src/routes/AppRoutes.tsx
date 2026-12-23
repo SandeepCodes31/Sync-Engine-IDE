@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import { AppLayout } from '../components/layout/AppLayout'
+import { AcceptInvitationPage } from '../pages/AcceptInvitationPage'
 import { DashboardPage } from '../pages/DashboardPage'
 import { HelpDocsPage } from '../pages/HelpDocsPage'
 import { LoginPage } from '../pages/LoginPage'
@@ -27,6 +28,9 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegistrationPage />} />
       </Route>
+
+      <Route path="/invitations/accept" element={<AcceptInvitationPage />} />
+      <Route path="/invite/:token" element={<AcceptInvitationPage />} />
 
       <Route element={<ProtectedRoute />}>
         <Route

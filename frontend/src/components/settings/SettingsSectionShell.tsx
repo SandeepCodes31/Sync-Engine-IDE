@@ -1,5 +1,6 @@
-import { AlertCircle, CheckCircle2, RotateCcw, Save } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { RotateCcw, Save } from 'lucide-react'
+import { useEffect, type ReactNode } from 'react'
+import { notifyError, notifySuccess } from '../../utils/toast'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 
@@ -30,6 +31,18 @@ export function SettingsSectionShell({
   showFooterActions = true,
   children,
 }: SettingsSectionShellProps) {
+  useEffect(() => {
+    if (saveSuccess) {
+      notifySuccess(saveSuccess)
+    }
+  }, [saveSuccess])
+
+  useEffect(() => {
+    if (saveError) {
+      notifyError(saveError)
+    }
+  }, [saveError])
+
   return (
     <Card className="p-5 sm:p-6">
       <div className="border-b border-border pb-4">
@@ -49,27 +62,6 @@ export function SettingsSectionShell({
           )}
         </div>
       </div>
-
-      {saveError && (
-        <div
-          role="alert"
-          className="mt-4 flex items-center gap-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
-        >
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{saveError}</span>
-        </div>
-      )}
-
-      {saveSuccess && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-4 flex items-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
-        >
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{saveSuccess}</span>
-        </div>
-      )}
 
       <div className="mt-5 space-y-5">{children}</div>
 

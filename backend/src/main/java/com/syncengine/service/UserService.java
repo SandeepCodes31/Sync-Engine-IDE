@@ -101,7 +101,11 @@ public class UserService {
 					if (invRepo != null) {
 						invRepo.findByWorkspaceIdAndStatusOrderByCreatedAtDesc(
 								workspaceId, WorkspaceInvitationStatus.PENDING)
-								.forEach(inv -> pendingInviteeIds.add(inv.getInviteeUserId()));
+								.forEach(inv -> {
+									if (inv.getInviteeUserId() != null) {
+										pendingInviteeIds.add(inv.getInviteeUserId());
+									}
+								});
 					}
 				}
 			}

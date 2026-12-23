@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { settingsService } from '../../services/settingsService'
 import { useSettingsStore } from '../../store/settingsStore'
+import { notifyError, notifySuccess } from '../../utils/toast'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 
@@ -37,7 +38,6 @@ function IdeSettingsDialogBody({ onClose }: { onClose: () => void }) {
   const setTerminal = useSettingsStore((s) => s.setTerminal)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [savedBanner, setSavedBanner] = useState(false)
 
   const [fontSizeDraft, setFontSizeDraft] = useState(String(editorPrefs.fontSize))
   const [autoSaveDelayDraft, setAutoSaveDelayDraft] = useState(String(editorPrefs.autoSaveDelayMs))
@@ -61,7 +61,6 @@ function IdeSettingsDialogBody({ onClose }: { onClose: () => void }) {
     setTermFontSizeDraft(String(nextTermFont))
     setSaving(true)
     setError(null)
-    setSavedBanner(false)
     try {
       const [updatedEditor, updatedAppearance] = await Promise.all([
         settingsService.updateEditorPreferences(nextEditor),
@@ -70,10 +69,12 @@ function IdeSettingsDialogBody({ onClose }: { onClose: () => void }) {
       setEditor(updatedEditor)
       setAppearance(updatedAppearance)
       setTerminal(nextTerminal)
-      setSavedBanner(true)
+      notifySuccess('Editor and terminal preferences saved.')
       onClose()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save editor preferences.')
+      const msg = err instanceof Error ? err.message : 'Failed to save editor preferences.'
+      setError(msg)
+      notifyError(msg)
     } finally {
       setSaving(false)
     }
@@ -87,14 +88,6 @@ function IdeSettingsDialogBody({ onClose }: { onClose: () => void }) {
             className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300"
           >
             {error}
-          </div>
-        )}
-        {savedBanner && (
-          <div
-            role="status"
-            className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300"
-          >
-            Preferences saved cleanly.
           </div>
         )}
 

@@ -21,7 +21,13 @@ import org.springframework.data.mongodb.core.mapping.Document;
 			def = "{'inviteeUserId': 1, 'status': 1, 'createdAt': -1}"),
 	@CompoundIndex(
 			name = "idx_inv_workspace_invitee_status",
-			def = "{'workspaceId': 1, 'inviteeUserId': 1, 'status': 1}")
+			def = "{'workspaceId': 1, 'inviteeUserId': 1, 'status': 1}"),
+	@CompoundIndex(
+			name = "idx_inv_workspace_email_status",
+			def = "{'workspaceId': 1, 'inviteeEmail': 1, 'status': 1}"),
+	@CompoundIndex(
+			name = "idx_inv_email_status_created",
+			def = "{'inviteeEmail': 1, 'status': 1, 'createdAt': -1}")
 })
 public class WorkspaceInvitationEntity {
 
@@ -39,9 +45,26 @@ public class WorkspaceInvitationEntity {
 	private String inviteeUserId;
 
 	private String inviteeUsername;
+
+	@Indexed
 	private String inviteeEmail;
+
+	private WorkspaceInvitationType invitationType = WorkspaceInvitationType.DIRECT_USER;
 	private WorkspaceRole role;
 	private WorkspaceInvitationStatus status;
+	private String personalMessage;
+
+	@Indexed(unique = true, sparse = true)
+	private String tokenHash;
+
+	private boolean reusable;
+	private int useCount;
+	private boolean emailSent;
+	private Instant emailSentAt;
+	private String emailDeliveryStatus = "NOT_APPLICABLE";
+	private String emailError;
+	private int resendCount;
+	private Instant lastSentAt;
 	private Instant createdAt;
 	private Instant expiresAt;
 	private Instant respondedAt;
@@ -176,5 +199,93 @@ public class WorkspaceInvitationEntity {
 
 	public void setRespondedAt(Instant respondedAt) {
 		this.respondedAt = respondedAt;
+	}
+
+	public WorkspaceInvitationType getInvitationType() {
+		return invitationType;
+	}
+
+	public void setInvitationType(WorkspaceInvitationType invitationType) {
+		this.invitationType = invitationType;
+	}
+
+	public String getPersonalMessage() {
+		return personalMessage;
+	}
+
+	public void setPersonalMessage(String personalMessage) {
+		this.personalMessage = personalMessage;
+	}
+
+	public String getTokenHash() {
+		return tokenHash;
+	}
+
+	public void setTokenHash(String tokenHash) {
+		this.tokenHash = tokenHash;
+	}
+
+	public boolean isReusable() {
+		return reusable;
+	}
+
+	public void setReusable(boolean reusable) {
+		this.reusable = reusable;
+	}
+
+	public int getUseCount() {
+		return useCount;
+	}
+
+	public void setUseCount(int useCount) {
+		this.useCount = useCount;
+	}
+
+	public boolean isEmailSent() {
+		return emailSent;
+	}
+
+	public void setEmailSent(boolean emailSent) {
+		this.emailSent = emailSent;
+	}
+
+	public Instant getEmailSentAt() {
+		return emailSentAt;
+	}
+
+	public void setEmailSentAt(Instant emailSentAt) {
+		this.emailSentAt = emailSentAt;
+	}
+
+	public String getEmailDeliveryStatus() {
+		return emailDeliveryStatus;
+	}
+
+	public void setEmailDeliveryStatus(String emailDeliveryStatus) {
+		this.emailDeliveryStatus = emailDeliveryStatus;
+	}
+
+	public String getEmailError() {
+		return emailError;
+	}
+
+	public void setEmailError(String emailError) {
+		this.emailError = emailError;
+	}
+
+	public int getResendCount() {
+		return resendCount;
+	}
+
+	public void setResendCount(int resendCount) {
+		this.resendCount = resendCount;
+	}
+
+	public Instant getLastSentAt() {
+		return lastSentAt;
+	}
+
+	public void setLastSentAt(Instant lastSentAt) {
+		this.lastSentAt = lastSentAt;
 	}
 }
