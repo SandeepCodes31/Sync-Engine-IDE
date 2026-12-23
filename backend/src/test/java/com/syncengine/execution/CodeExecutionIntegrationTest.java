@@ -396,6 +396,92 @@ class CodeExecutionIntegrationTest {
 				.andExpect(status().isServiceUnavailable());
 	}
 
+	@Test
+	void isolatesConcurrentExecutionsBetweenUsersAndPreservesMultilineStdinVerbatim() throws Exception {
+		when(executionProvider.checkHealth(anyBoolean())).thenReturn(new ProviderStatus(
+				true, "READY", "Ready", ALL_LANG_IDS, false, "onlinecompiler"));
+		when(executionProvider.execute(any())).thenAnswer(inv -> {
+			ProviderExecutionRequest req = inv.getArgument(0);
+			Thread.sleep(30L);
+			return new ProviderExecutionResult(
+					ExecutionStatus.COMPLETED,
+					"ECHO:" + req.stdin(),
+					"",
+					"",
+					0,
+					30L,
+					false,
+					false,
+					null);
+		});
+
+		String aliceStdin = "  Sandeep Kumar\n21\n";
+		String bobStdin = "Alex\n99\n";
+
+		MvcResult aliceSubmit = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"workspaceId", workspace.getId(),
+								"fileId", fileId,
+								"fileName", "Main.java",
+								"language", "java",
+								"sourceCode", "class Main {}",
+								"stdin", aliceStdin))))
+				.andExpect(status().isAccepted())
+				.andReturn();
+		MvcResult bobSubmit = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtBob)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"workspaceId", workspace.getId(),
+								"fileId", fileId,
+								"fileName", "Main.java",
+								"language", "java",
+								"sourceCode", "class Main {}",
+								"stdin", bobStdin))))
+				.andExpect(status().isAccepted())
+				.andReturn();
+
+		String aliceExecId = objectMapper.readTree(aliceSubmit.getResponse().getContentAsString())
+				.path("data").path("executionId").asText();
+		String bobExecId = objectMapper.readTree(bobSubmit.getResponse().getContentAsString())
+				.path("data").path("executionId").asText();
+
+		// Cross-user isolation: Alice cannot inspect or cancel Bob's execution
+		mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/" + bobExecId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH + "/" + bobExecId + "/cancel")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
+				.andExpect(status().isForbidden());
+
+		long deadline = System.currentTimeMillis() + 5000L;
+		String aliceOut = null;
+		String bobOut = null;
+		while (System.currentTimeMillis() < deadline && (aliceOut == null || bobOut == null)) {
+			if (aliceOut == null) {
+				JsonNode d = objectMapper.readTree(mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/" + aliceExecId)
+								.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
+						.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+				if ("COMPLETED".equals(d.path("status").asText())) {
+					aliceOut = d.path("stdout").asText();
+				}
+			}
+			if (bobOut == null) {
+				JsonNode d = objectMapper.readTree(mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/" + bobExecId)
+								.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtBob))
+						.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("data");
+				if ("COMPLETED".equals(d.path("status").asText())) {
+					bobOut = d.path("stdout").asText();
+				}
+			}
+			Thread.sleep(25L);
+		}
+		assertThat(aliceOut).isEqualTo("ECHO:" + aliceStdin);
+		assertThat(bobOut).isEqualTo("ECHO:" + bobStdin);
+	}
+
 	private JsonNode submitAndAwait(String jwt, String lang, String code, String stdin) throws Exception {
 		MvcResult submitRes = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)

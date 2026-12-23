@@ -396,13 +396,6 @@ public class CodeExecutionService {
 				return;
 			}
 
-			if (result.stdout() != null && !result.stdout().isEmpty()) {
-				emitStreamEvent(job, "STDOUT", result.stdout(), finishedAt);
-			}
-			if (result.stderr() != null && !result.stderr().isEmpty()) {
-				emitStreamEvent(job, "STDERR", result.stderr(), finishedAt);
-			}
-
 			long durationMs = result.executionTimeMs() > 0 ? result.executionTimeMs() : elapsedMs(startedNanos);
 			job.completeWith(
 					result.status(),
@@ -415,6 +408,13 @@ public class CodeExecutionService {
 					result.outputTruncated(),
 					result.errorMessage(),
 					finishedAt);
+
+			if (result.stdout() != null && !result.stdout().isEmpty()) {
+				emitStreamEvent(job, "STDOUT", result.stdout(), finishedAt);
+			}
+			if (result.stderr() != null && !result.stderr().isEmpty()) {
+				emitStreamEvent(job, "STDERR", result.stderr(), finishedAt);
+			}
 
 			emitStreamEvent(job, "COMPLETE", null, finishedAt);
 			emitWorkspaceExecutionEvent(job, "EXECUTION_FINISHED", finishedAt);

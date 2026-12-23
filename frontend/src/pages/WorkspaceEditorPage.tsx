@@ -270,8 +270,20 @@ export function WorkspaceEditorPage() {
     createEmptyCompiledSessionState(),
   )
   const streamCursorsRef = useRef<
-    Map<string, { stdoutPos: number; stderrPos: number; stompActive: boolean; finishedBannerShown: boolean }>
+    Map<
+      string,
+      {
+        stdoutPos: number
+        stderrPos: number
+        stompActive: boolean
+        compileOutputShown: boolean
+        errorMessageShown: boolean
+        eofHintShown: boolean
+        finishedBannerShown: boolean
+      }
+    >
   >(new Map())
+  const stdinByFileIdRef = useRef<Map<string, string>>(new Map())
   const execFileMapRef = useRef<Map<string, string>>(new Map())
 
   const [createModal, setCreateModal] = useState<CreateModalState | null>(null)
@@ -796,18 +808,38 @@ export function WorkspaceEditorPage() {
             stdoutPos: 0,
             stderrPos: 0,
             stompActive: false,
+            compileOutputShown: false,
+            errorMessageShown: false,
+            eofHintShown: false,
             finishedBannerShown: false,
           }
           streamCursorsRef.current.set(ev.executionId, cursor)
         }
+
         if (ev.type === 'STDOUT' && ev.chunk) {
           cursor.stompActive = true
-          cursor.stdoutPos += ev.chunk.length
-          terminalRef.current?.writeStdout(ev.chunk)
+          // Avoid duplicate output if polling already rendered part or all of stdout before STOMP delivered it
+          const unseen = ev.chunk.length > cursor.stdoutPos ? ev.chunk.slice(cursor.stdoutPos) : ''
+          if (unseen) {
+            cursor.stdoutPos = Math.max(cursor.stdoutPos, ev.chunk.length)
+            terminalRef.current?.writeStdout(unseen)
+          }
         } else if (ev.type === 'STDERR' && ev.chunk) {
           cursor.stompActive = true
-          cursor.stderrPos += ev.chunk.length
-          terminalRef.current?.writeStderr(ev.chunk)
+          const unseen = ev.chunk.length > cursor.stderrPos ? ev.chunk.slice(cursor.stderrPos) : ''
+          if (unseen) {
+            cursor.stderrPos = Math.max(cursor.stderrPos, ev.chunk.length)
+            terminalRef.current?.writeStderr(unseen)
+            if (
+              !cursor.eofHintShown &&
+              (ev.chunk.includes('NoSuchElementException') || ev.chunk.includes('EOFError'))
+            ) {
+              cursor.eofHintShown = true
+              terminalRef.current?.writeln(
+                '\r\n\x1b[33m[Hint] Program read past available pre-supplied stdin (EOF). Enter all required input lines in "Pre-supplied Input (stdin)" above before clicking Run.\x1b[0m',
+              )
+            }
+          }
         } else if (ev.type === 'COMPLETE') {
           if (!cursor.finishedBannerShown) {
             cursor.finishedBannerShown = true
@@ -815,6 +847,7 @@ export function WorkspaceEditorPage() {
             terminalRef.current?.writeln(
               `\r\n\x1b[90mProcess finished with ${codeText} (${ev.executionTimeMs} ms)\x1b[0m`,
             )
+            terminalRef.current?.writePrompt()
           }
           void loadExecutionHistory()
         }
@@ -1504,15 +1537,33 @@ export function WorkspaceEditorPage() {
       bottomTab: 'terminal',
     }))
 
+    const effectiveStdin =
+      stdin ??
+      stdinByFileIdRef.current.get(targetKey) ??
+      executionByFileId[targetKey]?.stdin ??
+      ''
+
     terminalRef.current?.writeln(
       displayCommand
         ? `\x1b[90m$ ${displayCommand}\x1b[0m`
         : `\r\n\x1b[36msyncengine:${terminalCwd}$\x1b[0m run ${fileName} (${language})`,
     )
+    if (!compileOnly && effectiveStdin.length > 0) {
+      const normalizedStdin = effectiveStdin.replace(/\r\n/g, '\n')
+      const previewLines = normalizedStdin.split('\n')
+      if (normalizedStdin.endsWith('\n') && previewLines.length > 1) {
+        previewLines.pop()
+      }
+      terminalRef.current?.writeln(
+        `\x1b[90m[Pre-supplied stdin — ${previewLines.length} ${previewLines.length === 1 ? 'line' : 'lines'}]\x1b[0m`,
+      )
+      for (const line of previewLines) {
+        terminalRef.current?.writeln(`\x1b[90m> ${line}\x1b[0m`)
+      }
+    }
     terminalRef.current?.focus()
 
     try {
-      const effectiveStdin = stdin ?? executionByFileId[targetKey]?.stdin ?? ''
       const submitted = await executionService.submitExecution({
         workspaceId: effectiveWorkspace.id,
         fileId,
@@ -1529,6 +1580,9 @@ export function WorkspaceEditorPage() {
         stdoutPos: 0,
         stderrPos: 0,
         stompActive: false,
+        compileOutputShown: false,
+        errorMessageShown: false,
+        eofHintShown: false,
         finishedBannerShown: false,
       }
       streamCursorsRef.current.set(submitted.executionId, cursor)
@@ -1538,11 +1592,21 @@ export function WorkspaceEditorPage() {
         terminalRef.current?.writeStdout(submitted.stdout)
       }
       if (submitted.compileOutput) {
+        cursor.compileOutputShown = true
         terminalRef.current?.writeStderr(submitted.compileOutput + '\n')
       }
       if (submitted.stderr) {
         cursor.stderrPos = submitted.stderr.length
         terminalRef.current?.writeStderr(submitted.stderr)
+        if (
+          submitted.stderr.includes('NoSuchElementException') ||
+          submitted.stderr.includes('EOFError')
+        ) {
+          cursor.eofHintShown = true
+          terminalRef.current?.writeln(
+            '\r\n\x1b[33m[Hint] Program read past available pre-supplied stdin (EOF). Enter all required input lines in "Pre-supplied Input (stdin)" above before clicking Run.\x1b[0m',
+          )
+        }
       }
 
       updateFileExecutionState(targetKey, (prev) => ({
@@ -1571,7 +1635,7 @@ export function WorkspaceEditorPage() {
             .getExecutionResult(submitted.executionId)
             .then((latest) => {
               const cur = streamCursorsRef.current.get(submitted.executionId)
-              if (cur && (!cur.stompActive || isTerminalExecutionStatus(latest.status))) {
+              if (cur) {
                 if (latest.stdout && latest.stdout.length > cur.stdoutPos) {
                   const delta = latest.stdout.slice(cur.stdoutPos)
                   cur.stdoutPos = latest.stdout.length
@@ -1581,24 +1645,33 @@ export function WorkspaceEditorPage() {
                   const delta = latest.stderr.slice(cur.stderrPos)
                   cur.stderrPos = latest.stderr.length
                   terminalRef.current?.writeStderr(delta)
+                  if (
+                    !cur.eofHintShown &&
+                    (latest.stderr.includes('NoSuchElementException') ||
+                      latest.stderr.includes('EOFError'))
+                  ) {
+                    cur.eofHintShown = true
+                    terminalRef.current?.writeln(
+                      '\r\n\x1b[33m[Hint] Program read past available pre-supplied stdin (EOF). Enter all required input lines in "Pre-supplied Input (stdin)" above before clicking Run.\x1b[0m',
+                    )
+                  }
                 }
-              }
-
-              if (
-                latest.status === 'COMPILATION_ERROR' &&
-                latest.compileOutput &&
-                cur &&
-                !cur.finishedBannerShown
-              ) {
-                terminalRef.current?.writeStderr(`${latest.compileOutput}\n`)
-              } else if (
-                latest.status === 'FAILED' &&
-                latest.errorMessage &&
-                !latest.stderr &&
-                cur &&
-                !cur.finishedBannerShown
-              ) {
-                terminalRef.current?.writeStderr(`${latest.errorMessage}\n`)
+                if (
+                  latest.status === 'COMPILATION_ERROR' &&
+                  latest.compileOutput &&
+                  !cur.compileOutputShown
+                ) {
+                  cur.compileOutputShown = true
+                  terminalRef.current?.writeStderr(`${latest.compileOutput}\n`)
+                } else if (
+                  latest.status === 'FAILED' &&
+                  latest.errorMessage &&
+                  !latest.stderr &&
+                  !cur.errorMessageShown
+                ) {
+                  cur.errorMessageShown = true
+                  terminalRef.current?.writeStderr(`${latest.errorMessage}\n`)
+                }
               }
 
               const nextTab: IdeBottomTab =
@@ -1689,7 +1762,9 @@ export function WorkspaceEditorPage() {
       fileName: activeTab.name,
       language: targetLanguage,
       sourceCode: liveSource,
-      stdin: activeExecutionState.stdin,
+      stdin:
+        stdinByFileIdRef.current.get(targetFileId) ??
+        activeExecutionState.stdin,
       compileOnly: false,
     })
   }
@@ -2209,11 +2284,16 @@ export function WorkspaceEditorPage() {
     try {
       const cancelled = await executionService.cancelExecution(activeExecId)
       clearExecutionPolling(targetFileId)
+      const cur = streamCursorsRef.current.get(activeExecId)
+      if (cur) {
+        cur.finishedBannerShown = true
+      }
       updateFileExecutionState(targetFileId, (prev) => ({
         ...prev,
         result: cancelled,
       }))
       terminalRef.current?.writeln('\r\n\x1b[33mExecution cancelled by user.\x1b[0m')
+      terminalRef.current?.writePrompt()
     } catch (err) {
       updateFileExecutionState(targetFileId, (prev) => ({
         ...prev,
@@ -2921,6 +3001,7 @@ export function WorkspaceEditorPage() {
               isLoadingCapabilities={isLoadingCapabilities}
               stdinValue={activeExecutionState.stdin}
               onChangeStdin={(nextStdin) => {
+                stdinByFileIdRef.current.set(activeExecKey, nextStdin)
                 updateFileExecutionState(activeExecKey, (prev) => ({
                   ...prev,
                   stdin: nextStdin,

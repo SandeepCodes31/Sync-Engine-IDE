@@ -68,6 +68,7 @@ export function IntegratedTerminal({
   const onSendStdinLineRef = useRef(onSendStdinLine)
   const onInterruptRef = useRef(onInterruptProcess)
   const isRunningRef = useRef(isProcessRunning)
+  const interactiveStdinSupportedRef = useRef(interactiveStdinSupported)
   const autoScrollRef = useRef(autoScroll)
   const fontSizeRef = useRef(effectiveFontSize)
   const cursorStyleRef = useRef(terminalPrefs.cursorStyle)
@@ -78,6 +79,7 @@ export function IntegratedTerminal({
     onSendStdinLineRef.current = onSendStdinLine
     onInterruptRef.current = onInterruptProcess
     isRunningRef.current = isProcessRunning
+    interactiveStdinSupportedRef.current = interactiveStdinSupported
     autoScrollRef.current = autoScroll
     fontSizeRef.current = effectiveFontSize
     cursorStyleRef.current = terminalPrefs.cursorStyle
@@ -87,6 +89,7 @@ export function IntegratedTerminal({
     onSendStdinLine,
     onInterruptProcess,
     isProcessRunning,
+    interactiveStdinSupported,
     autoScroll,
     effectiveFontSize,
     terminalPrefs.cursorStyle,
@@ -175,6 +178,11 @@ export function IntegratedTerminal({
           historyCursorRef.current = -1
           renderShellPrompt()
         }
+        return
+      }
+
+      // OnlineCompiler.io uses pre-supplied stdin: ignore mid-run typing so the terminal never fakes a live PTY.
+      if (isRunningRef.current && !interactiveStdinSupportedRef.current) {
         return
       }
 
@@ -383,6 +391,9 @@ export function IntegratedTerminal({
 
   const handleFallbackSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    if (isProcessRunning && !interactiveStdinSupported) {
+      return
+    }
     const value = fallbackInput
     setFallbackInput('')
     const trimmed = value.trim()
@@ -460,6 +471,7 @@ export function IntegratedTerminal({
         <input
           type="text"
           aria-label="Terminal standard input"
+          disabled={isProcessRunning && !interactiveStdinSupported}
           value={fallbackInput}
           onChange={(e) => setFallbackInput(e.target.value)}
           onKeyDown={handleFallbackKeyDown}
@@ -467,10 +479,10 @@ export function IntegratedTerminal({
             isProcessRunning
               ? interactiveStdinSupported
                 ? 'Type program input and press Enter (Up/Down idle history)...'
-                : 'Running with pre-supplied stdin (interactive mid-run input unsupported)...'
+                : 'Executing with pre-supplied stdin (live mid-run input unsupported by provider)...'
               : 'Enter command (help, ls, cd, mkdir, touch, node, python, javac, g++, run)...'
           }
-          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink placeholder:text-ink-subtle focus:outline-none"
+          className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink placeholder:text-ink-subtle focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
         />
         {isProcessRunning && interactiveStdinSupported && (
           <button

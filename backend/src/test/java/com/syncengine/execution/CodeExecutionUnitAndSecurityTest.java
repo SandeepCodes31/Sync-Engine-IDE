@@ -243,6 +243,21 @@ class CodeExecutionUnitAndSecurityTest {
 			assertThat(timeoutRes.status()).isEqualTo(ExecutionStatus.TIMEOUT);
 			assertThat(timeoutRes.timedOut()).isTrue();
 
+			// Verbatim multiline & whitespace stdin preservation
+			scenario.set("success");
+			String verbatimStdin = "  Sandeep Kumar  \n21\nline with $special & trailing newline\n";
+			provider.execute(new ProviderExecutionRequest(
+					"exec-stdin-verbatim",
+					ExecutionLanguage.PYTHON,
+					"python-3.14",
+					"import sys; print(sys.stdin.read())",
+					verbatimStdin,
+					10,
+					256,
+					false));
+			assertThat(seenPayload.get().path("input").asText()).isEqualTo(verbatimStdin);
+			assertThat(provider.checkHealth(true).interactiveStdinSupported()).isFalse();
+
 			// 5. OOM exit code 137
 			scenario.set("oom");
 			ProviderExecutionResult oomRes = provider.execute(new ProviderExecutionRequest(

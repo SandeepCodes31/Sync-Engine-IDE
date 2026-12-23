@@ -125,7 +125,151 @@ class OnlineCompilerLiveIntegrationTest {
 		assertThat(stdinRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
 		assertThat(stdinRes.stdout().trim()).isEqualTo("30");
 
-		// TEST 5: Compilation Error
+		// TEST 5: Java Scanner.nextLine() + nextInt() + nextDouble() multi-input
+		ProviderExecutionResult javaMultiRes = provider.execute(new ProviderExecutionRequest(
+				"live-java-multi",
+				ExecutionLanguage.JAVA,
+				ExecutionLanguage.JAVA.onlineCompilerId(),
+				"""
+				import java.util.Scanner;
+				public class Main {
+				    public static void main(String[] args) {
+				        Scanner sc = new Scanner(System.in);
+				        System.out.print("Name: ");
+				        String name = sc.nextLine();
+				        System.out.print("Age: ");
+				        int age = sc.nextInt();
+				        System.out.print("Salary: ");
+				        double salary = sc.nextDouble();
+				        System.out.println("\\n" + name + "|" + age + "|" + salary);
+				    }
+				}
+				""",
+				"Sandeep Pal\n21\n85000.5\n",
+				15,
+				512,
+				false));
+		assertThat(javaMultiRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(javaMultiRes.stdout()).contains("Sandeep Pal|21|85000.5");
+
+		// TEST 6: Java BufferedReader
+		ProviderExecutionResult brRes = provider.execute(new ProviderExecutionRequest(
+				"live-java-br",
+				ExecutionLanguage.JAVA,
+				ExecutionLanguage.JAVA.onlineCompilerId(),
+				"""
+				import java.io.*;
+				public class Main {
+				    public static void main(String[] args) throws Exception {
+				        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));
+				        String line = br.readLine();
+				        System.out.println("BR:" + line);
+				    }
+				}
+				""",
+				"Buffered Hello World\n",
+				15,
+				512,
+				false));
+		assertThat(brRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(brRes.stdout().trim()).isEqualTo("BR:Buffered Hello World");
+
+		// TEST 7: Java Scanner with NO stdin fails honestly with NoSuchElementException (proving Model A)
+		ProviderExecutionResult noStdinRes = provider.execute(new ProviderExecutionRequest(
+				"live-java-eof",
+				ExecutionLanguage.JAVA,
+				ExecutionLanguage.JAVA.onlineCompilerId(),
+				"""
+				import java.util.Scanner;
+				public class Main {
+				    public static void main(String[] args) {
+				        Scanner sc = new Scanner(System.in);
+				        System.out.print("Enter your name: ");
+				        String name = sc.nextLine();
+				        System.out.println(name);
+				    }
+				}
+				""",
+				"",
+				15,
+				512,
+				false));
+		assertThat(noStdinRes.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
+		assertThat(noStdinRes.stderr()).contains("NoSuchElementException");
+
+		// TEST 8: Python multi-line input()
+		ProviderExecutionResult pyMultiRes = provider.execute(new ProviderExecutionRequest(
+				"live-py-input",
+				ExecutionLanguage.PYTHON,
+				ExecutionLanguage.PYTHON.onlineCompilerId(),
+				"name = input('Name: ')\nage = int(input('Age: '))\nprint(f'PY:{name}:{age}')\n",
+				"Sandeep\n21\n",
+				15,
+				256,
+				false));
+		assertThat(pyMultiRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(pyMultiRes.stdout()).contains("PY:Sandeep:21");
+
+		// TEST 9: C scanf
+		ProviderExecutionResult cScanfRes = provider.execute(new ProviderExecutionRequest(
+				"live-c-scanf",
+				ExecutionLanguage.C,
+				ExecutionLanguage.C.onlineCompilerId(),
+				"""
+				#include <stdio.h>
+				int main() {
+				    char name[100];
+				    int age;
+				    scanf("%99s", name);
+				    scanf("%d", &age);
+				    printf("C:%s:%d\\n", name, age);
+				    return 0;
+				}
+				""",
+				"Sandeep\n21\n",
+				15,
+				256,
+				false));
+		assertThat(cScanfRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(cScanfRes.stdout().trim()).isEqualTo("C:Sandeep:21");
+
+		// TEST 10: C++ cin
+		ProviderExecutionResult cppCinRes = provider.execute(new ProviderExecutionRequest(
+				"live-cpp-cin",
+				ExecutionLanguage.CPP,
+				ExecutionLanguage.CPP.onlineCompilerId(),
+				"""
+				#include <iostream>
+				using namespace std;
+				int main() {
+				    string name;
+				    int age;
+				    cin >> name >> age;
+				    cout << "CPP:" << name << ":" << age << endl;
+				    return 0;
+				}
+				""",
+				"Sandeep\n21\n",
+				15,
+				256,
+				false));
+		assertThat(cppCinRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(cppCinRes.stdout().trim()).isEqualTo("CPP:Sandeep:21");
+
+		// TEST 11: JavaScript fs.readFileSync(0, 'utf8')
+		ProviderExecutionResult jsStdinRes = provider.execute(new ProviderExecutionRequest(
+				"live-js-stdin",
+				ExecutionLanguage.JAVASCRIPT,
+				ExecutionLanguage.JAVASCRIPT.onlineCompilerId(),
+				"const fs = require('fs'); console.log('JS:' + fs.readFileSync(0, 'utf8').trim());\n",
+				"Sandeep JS\n",
+				15,
+				256,
+				false));
+		assertThat(jsStdinRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
+		assertThat(jsStdinRes.stdout().trim()).isEqualTo("JS:Sandeep JS");
+
+		// TEST 12: Compilation Error
 		ProviderExecutionResult compileErr = provider.execute(new ProviderExecutionRequest(
 				"live-ce",
 				ExecutionLanguage.CPP,

@@ -456,12 +456,29 @@ export function IdeBottomPanel({
       <div className="min-h-0 flex-1 overflow-hidden bg-canvas">
         <div className={activeTab === 'terminal' ? 'flex h-full min-h-0 flex-col' : 'hidden'}>
           <div className="flex items-start gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5">
-            <label
-              htmlFor="execution-stdin-input"
-              className="mt-1 shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted"
-            >
-              Input (stdin)
-            </label>
+            <div className="mt-0.5 flex shrink-0 flex-col gap-0.5">
+              <label
+                htmlFor="execution-stdin-input"
+                className="font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted"
+              >
+                Pre-supplied Input (stdin)
+              </label>
+              {stdinValue.length > 0 && (
+                <div className="flex items-center gap-1.5 text-[10px] text-ink-subtle">
+                  <span>
+                    {stdinValue.split(/\r?\n/).length}{' '}
+                    {stdinValue.split(/\r?\n/).length === 1 ? 'line' : 'lines'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChangeStdin('')}
+                    className="text-accent hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
+            </div>
             <textarea
               id="execution-stdin-input"
               data-testid="execution-stdin-input"
@@ -469,12 +486,12 @@ export function IdeBottomPanel({
               rows={2}
               value={stdinValue}
               onChange={(e) => onChangeStdin(e.target.value)}
-              placeholder="Enter program standard input (e.g. 10 then Enter then 20) before clicking Run..."
+              placeholder="Enter all required input lines before clicking Run (one line per prompt, e.g. Sandeep then Enter then 21)..."
               className="min-h-[2.25rem] max-h-24 min-w-0 flex-1 resize-y rounded border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
             />
             {capabilities && !capabilities.interactiveStdinSupported && (
               <span className="mt-1 hidden shrink-0 text-[10px] text-ink-subtle sm:inline">
-                Sent on Run (non-interactive)
+                Sent upfront on Run (non-interactive)
               </span>
             )}
           </div>

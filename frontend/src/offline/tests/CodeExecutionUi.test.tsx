@@ -574,9 +574,9 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     expect(screen.getByRole('tab', { name: /Terminal/i })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /History/i })).toBeInTheDocument()
 
-    // 1. Pre-run stdin entered in terminal stdin box, Run submits it with interactive=false, stdout appears
+    // 1. Pre-run stdin entered in terminal stdin box, Run submits it verbatim with interactive=false, stdout appears
     const stdinBox = screen.getByTestId('execution-stdin-input')
-    await user.type(stdinBox, '10\n20')
+    await user.type(stdinBox, '  10 \n20')
     await user.click(screen.getByRole('button', { name: 'Run' }))
     await waitFor(
       () =>
@@ -585,8 +585,33 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     )
     expect(await screen.findByText('Completed')).toBeInTheDocument()
     expect(submittedHolder.payload?.interactive).toBe(false)
-    expect(submittedHolder.payload?.stdin).toBe('10\n20')
+    expect(submittedHolder.payload?.stdin).toBe('  10 \n20')
     expect(submittedHolder.payload?.sourceCode).toBe('public class Main { /* java */ }')
+    expect(screen.getByTestId('execution-stdout')).toHaveTextContent(/Pre-supplied stdin/i)
+
+    // Simulated STOMP duplicate STDOUT delivery after poll already printed it must NOT duplicate stdout
+    act(() => {
+      mockState.subscribers.get('/user/queue/executions')?.({
+        body: JSON.stringify({
+          executionId: 'exec-1',
+          workspaceId: WS_ID,
+          fileId: JAVA_FILE_ID,
+          type: 'STDOUT',
+          status: 'COMPLETED',
+          chunk: 'Sum = 30\n',
+          exitCode: 0,
+          executionTimeMs: 42,
+          timedOut: false,
+          outputTruncated: false,
+          errorMessage: null,
+          timestamp: '2026-12-03T00:00:01Z',
+        }),
+      })
+    })
+    const stdoutOccurrences = (
+      screen.getByTestId('execution-stdout').textContent ?? ''
+    ).match(/Sum = 30/g)
+    expect(stdoutOccurrences).toHaveLength(1)
 
     // 2. Switching to notes.py isolates per-file execution & stdin state
     await user.click(screen.getByRole('button', { name: 'notes.py' }))
@@ -614,11 +639,12 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     await user.click(screen.getByRole('button', { name: 'Run' }))
     expect(await screen.findByText('Timed Out')).toBeInTheDocument()
 
-    // 5. Running state prevents duplicate requests and Stop cancels cleanly
+    // 5. Running state disables fake live stdin in terminal, prevents duplicate requests, and Stop cancels cleanly
     scenario = 'cancellable'
     const countBefore = submittedHolder.submitCount
     await user.click(screen.getByRole('button', { name: 'Run' }))
     const stopBtn = await screen.findByRole('button', { name: 'Stop' })
+    expect(screen.getByLabelText('Terminal standard input')).toBeDisabled()
     expect(submittedHolder.submitCount).toBe(countBefore + 1)
     await user.click(stopBtn)
     await waitFor(() => expect(cancelCalled).toBe(true))
