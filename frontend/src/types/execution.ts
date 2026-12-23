@@ -31,9 +31,19 @@ export interface LanguageCapability {
   unavailableReason: string | null
 }
 
+export type SandboxHealthStatus =
+  | 'READY'
+  | 'CHECKING'
+  | 'DEGRADED'
+  | 'DOCKER_UNAVAILABLE'
+  | 'EXECUTION_SERVICE_UNAVAILABLE'
+  | 'DISABLED'
+  | 'UNAVAILABLE'
+
 export interface ExecutionCapabilities {
   sandboxAvailable: boolean
   sandboxMessage: string
+  sandboxStatus?: SandboxHealthStatus
   limits: ExecutionLimits
   languages: LanguageCapability[]
 }
@@ -156,4 +166,24 @@ export function formatExecutionStatusLabel(
     default:
       return 'Ready'
   }
+}
+
+export function formatSandboxStatusLabel(
+  status?: SandboxHealthStatus | null,
+  isLoading?: boolean,
+  available?: boolean,
+): string {
+  if (isLoading || status === 'CHECKING') {
+    return 'Checking Docker daemon...'
+  }
+  if (status === 'READY' || (available && !status)) {
+    return 'Sandbox ready'
+  }
+  if (status === 'DOCKER_UNAVAILABLE') {
+    return 'Docker daemon unavailable'
+  }
+  if (status === 'EXECUTION_SERVICE_UNAVAILABLE') {
+    return 'Execution service unavailable'
+  }
+  return 'Sandbox unavailable'
 }

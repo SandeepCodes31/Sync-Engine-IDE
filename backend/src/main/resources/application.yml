@@ -87,8 +87,20 @@ app:
     publish-timeout-ms: ${REDIS_PUBLISH_TIMEOUT_MS:2000}
   execution:
     enabled: ${EXECUTION_ENABLED:true}
+    mode: ${EXECUTION_MODE:local}
+    remote-url: ${EXECUTION_REMOTE_URL:}
+    remote-auth-token: ${EXECUTION_REMOTE_AUTH_TOKEN:}
+    remote-connect-timeout-ms: ${EXECUTION_REMOTE_CONNECT_TIMEOUT_MS:5000}
+    remote-request-timeout-ms: ${EXECUTION_REMOTE_REQUEST_TIMEOUT_MS:75000}
+    health-monitor-interval-ms: ${EXECUTION_HEALTH_MONITOR_INTERVAL_MS:15000}
     dev-diagnostics: ${EXECUTION_DEV_DIAGNOSTICS:true}
     docker-binary: ${EXECUTION_DOCKER_BINARY:docker}
+    docker-host: ${DOCKER_HOST:}
+    docker-tls-verify: ${DOCKER_TLS_VERIFY:}
+    docker-cert-path: ${DOCKER_CERT_PATH:}
+    docker-connect-timeout-ms: ${DOCKER_CONNECT_TIMEOUT:5000}
+    docker-operation-timeout-ms: ${DOCKER_OPERATION_TIMEOUT:30000}
+    docker-runtime: ${EXECUTION_DOCKER_RUNTIME:}
     temp-base-dir: ${EXECUTION_TEMP_DIR:}
     max-concurrent-executions: ${EXECUTION_MAX_CONCURRENT:4}
     max-queued-executions: ${EXECUTION_MAX_QUEUED:12}

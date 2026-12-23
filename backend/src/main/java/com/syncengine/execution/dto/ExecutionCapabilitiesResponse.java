@@ -3,13 +3,28 @@ package com.syncengine.execution.dto;
 import java.util.List;
 
 /**
- * Reports live Docker sandbox availability, verified executable languages, and active resource limits.
+ * Reports live Docker sandbox availability, status category, verified executable languages,
+ * and active resource limits without exposing internal infrastructure credentials or endpoints.
  */
 public record ExecutionCapabilitiesResponse(
 		boolean sandboxAvailable,
 		String sandboxMessage,
 		ExecutionLimitsDto limits,
-		List<LanguageCapabilityDto> languages) {
+		List<LanguageCapabilityDto> languages,
+		String sandboxStatus) {
+
+	public ExecutionCapabilitiesResponse(
+			boolean sandboxAvailable,
+			String sandboxMessage,
+			ExecutionLimitsDto limits,
+			List<LanguageCapabilityDto> languages) {
+		this(
+				sandboxAvailable,
+				sandboxMessage,
+				limits,
+				languages,
+				sandboxAvailable ? "READY" : "UNAVAILABLE");
+	}
 
 	public record ExecutionLimitsDto(
 			long maxExecutionTimeMs,

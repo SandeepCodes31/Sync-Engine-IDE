@@ -28,9 +28,11 @@ import type {
 } from '../../types/editor'
 import {
   formatExecutionStatusLabel,
+  formatSandboxStatusLabel,
   isTerminalExecutionStatus,
   type ExecutionStatus,
   type LanguageCapability,
+  type SandboxHealthStatus,
 } from '../../types/execution'
 import { Avatar } from '../ui/Avatar'
 import { Button } from '../ui/Button'
@@ -62,6 +64,8 @@ interface EditorToolbarProps {
   selectedExecutionLanguage?: string
   onChangeExecutionLanguage?: (language: string) => void
   sandboxAvailable?: boolean
+  sandboxStatus?: SandboxHealthStatus | null
+  sandboxLoading?: boolean
   sandboxMessage?: string | null
   executionStatus?: ExecutionStatus | null
   executionPanelOpen?: boolean
@@ -343,6 +347,8 @@ export function EditorToolbar({
   selectedExecutionLanguage = '',
   onChangeExecutionLanguage,
   sandboxAvailable = false,
+  sandboxStatus = null,
+  sandboxLoading = false,
   sandboxMessage = null,
   executionStatus = null,
   executionPanelOpen = false,
@@ -486,7 +492,9 @@ export function EditorToolbar({
                 >
                   {availableLanguages.length === 0 ? (
                     <option value="">
-                      {sandboxAvailable ? 'No verified runtimes' : 'Sandbox unavailable'}
+                      {sandboxAvailable
+                        ? 'No verified runtimes'
+                        : formatSandboxStatusLabel(sandboxStatus, sandboxLoading, sandboxAvailable)}
                     </option>
                   ) : (
                     <>

@@ -1,0 +1,5 @@
+{$SANDBOX_DOMAIN:sandbox.example.com} {
+	reverse_proxy sandbox-runner:8090 {
+		flush_interval -1
+	}
+}

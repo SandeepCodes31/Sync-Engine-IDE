@@ -40,8 +40,9 @@ dump.rdb
 *.log
 logs/
 
-# Java / Maven (Backend)
+# Java / Maven (Backend & Sandbox Runner)
 backend/target/
+sandbox-runner/target/
 backend/.mvn/wrapper/maven-wrapper.jar
 !backend/.mvn/wrapper/maven-wrapper.properties
 

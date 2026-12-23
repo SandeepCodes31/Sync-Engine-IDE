@@ -21,6 +21,7 @@ import { useState } from 'react'
 import { useSettingsStore } from '../../store/settingsStore'
 import {
   formatExecutionStatusLabel,
+  formatSandboxStatusLabel,
   isTerminalExecutionStatus,
   type EditorProblemItem,
   type ExecutionCapabilities,
@@ -298,6 +299,26 @@ export function IdeBottomPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {!result && (capabilities || isLoadingCapabilities) && (
+            <span
+              role="status"
+              data-testid="sandbox-readiness-badge"
+              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${
+                capabilities?.sandboxAvailable
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+              }`}
+            >
+              {isLoadingCapabilities && <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />}
+              <span>
+                {formatSandboxStatusLabel(
+                  capabilities?.sandboxStatus,
+                  isLoadingCapabilities,
+                  capabilities?.sandboxAvailable,
+                )}
+              </span>
+            </span>
+          )}
           {result && (
             <span
               role="status"

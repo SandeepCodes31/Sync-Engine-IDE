@@ -1,0 +1,74 @@
+name: sync-engine-sandbox
+
+services:
+  image-prepull:
+    image: docker:27-cli
+    restart: "no"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        docker pull ${EXECUTION_JAVA_IMAGE:-eclipse-temurin:21-jdk-alpine}
+        docker pull ${EXECUTION_PYTHON_IMAGE:-python:3.12-alpine}
+        docker pull ${EXECUTION_CPP_IMAGE:-gcc:14-bookworm}
+        docker pull ${EXECUTION_JAVASCRIPT_IMAGE:-node:22-alpine}
+        echo "All sandbox language images ready."
+
+  sandbox-runner:
+    build:
+      context: ./sandbox-runner
+      dockerfile: Dockerfile
+    image: sync-engine-sandbox-runner:latest
+    restart: always
+    depends_on:
+      image-prepull:
+        condition: service_completed_successfully
+    environment:
+      SERVER_PORT: 8090
+      SANDBOX_AUTH_TOKEN: ${SANDBOX_AUTH_TOKEN:?SANDBOX_AUTH_TOKEN must be set}
+      EXECUTION_DOCKER_BINARY: docker
+      EXECUTION_TEMP_DIR: /tmp/sync-sandbox-runner
+      DOCKER_CONNECT_TIMEOUT: ${DOCKER_CONNECT_TIMEOUT:-5000}
+      DOCKER_OPERATION_TIMEOUT: ${DOCKER_OPERATION_TIMEOUT:-30000}
+      EXECUTION_DOCKER_RUNTIME: ${EXECUTION_DOCKER_RUNTIME:-}
+      EXECUTION_JAVA_IMAGE: ${EXECUTION_JAVA_IMAGE:-eclipse-temurin:21-jdk-alpine}
+      EXECUTION_PYTHON_IMAGE: ${EXECUTION_PYTHON_IMAGE:-python:3.12-alpine}
+      EXECUTION_CPP_IMAGE: ${EXECUTION_CPP_IMAGE:-gcc:14-bookworm}
+      EXECUTION_JAVASCRIPT_IMAGE: ${EXECUTION_JAVASCRIPT_IMAGE:-node:22-alpine}
+    group_add:
+      - "${DOCKER_GID:-0}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/sync-sandbox-runner:/tmp/sync-sandbox-runner
+    expose:
+      - "8090"
+    networks:
+      - sandbox-net
+    cpus: 2.0
+    mem_limit: 1024m
+
+  caddy:
+    image: caddy:2.9-alpine
+    restart: always
+    depends_on:
+      - sandbox-runner
+    environment:
+      SANDBOX_DOMAIN: ${SANDBOX_DOMAIN:?SANDBOX_DOMAIN must be set for automatic HTTPS}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./sandbox-runner/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - sandbox-net
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  sandbox-net:
+    driver: bridge

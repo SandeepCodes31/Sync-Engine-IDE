@@ -34,7 +34,10 @@ app:
   redis:
     enabled: ${REDIS_ENABLED:true}
   execution:
-    enabled: ${EXECUTION_ENABLED:true}
+    enabled: ${EXECUTION_ENABLED:false}
+    mode: ${EXECUTION_MODE:remote}
+    remote-url: ${EXECUTION_REMOTE_URL:}
+    remote-auth-token: ${EXECUTION_REMOTE_AUTH_TOKEN:}
     dev-diagnostics: false
     temp-base-dir: ${EXECUTION_TEMP_DIR:/tmp/sync-engine-exec}
 

@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * Abstraction over container runtime execution so sandbox security, timeouts,
  * output ceilings, interactive stdin/stdout streaming, and cancellation can be
- * exercised cleanly in both Docker and tests.
+ * exercised cleanly across local Docker daemons, remote execution services, and tests.
  */
 public interface SandboxCommandExecutor {
 
@@ -21,6 +21,30 @@ public interface SandboxCommandExecutor {
 	}
 
 	boolean cancelExecution(String executionId);
+
+	default void cleanupExecution(String executionId) {
+	}
+
+	enum SandboxHealthState {
+		DISABLED,
+		CHECKING,
+		READY,
+		DEGRADED,
+		DOCKER_UNAVAILABLE,
+		EXECUTION_SERVICE_UNAVAILABLE
+	}
+
+	enum SandboxFailureCategory {
+		NONE,
+		DISABLED,
+		DOCKER_DAEMON_CONNECTION,
+		DOCKER_DAEMON_TLS_OR_AUTH,
+		DOCKER_IMAGE_UNAVAILABLE,
+		CONTAINER_CREATION,
+		CONTAINER_STARTUP,
+		EXECUTION_SERVICE_COMMUNICATION,
+		INTERRUPTED
+	}
 
 	interface StreamListener {
 		StreamListener NOOP = new StreamListener() {
@@ -98,6 +122,22 @@ public interface SandboxCommandExecutor {
 	record SandboxProbeResult(
 			boolean daemonAvailable,
 			String statusMessage,
-			Set<String> availableImages) {
+			Set<String> availableImages,
+			SandboxHealthState state,
+			SandboxFailureCategory failureCategory,
+			String daemonVersion) {
+
+		public SandboxProbeResult(
+				boolean daemonAvailable,
+				String statusMessage,
+				Set<String> availableImages) {
+			this(
+					daemonAvailable,
+					statusMessage,
+					availableImages,
+					daemonAvailable ? SandboxHealthState.READY : SandboxHealthState.DOCKER_UNAVAILABLE,
+					daemonAvailable ? SandboxFailureCategory.NONE : SandboxFailureCategory.DOCKER_DAEMON_CONNECTION,
+					null);
+		}
 	}
 }

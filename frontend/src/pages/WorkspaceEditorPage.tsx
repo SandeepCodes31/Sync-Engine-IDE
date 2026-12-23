@@ -2582,6 +2582,8 @@ export function WorkspaceEditorPage() {
           }
         }}
         sandboxAvailable={executionCapabilities?.sandboxAvailable ?? false}
+        sandboxStatus={executionCapabilities?.sandboxStatus ?? null}
+        sandboxLoading={isLoadingCapabilities}
         sandboxMessage={executionCapabilities?.sandboxMessage ?? null}
         executionStatus={activeExecutionState.result?.status ?? null}
         executionPanelOpen={executionPanelOpen}

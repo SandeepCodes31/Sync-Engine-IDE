@@ -11,10 +11,13 @@ import java.nio.CharBuffer;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -26,6 +29,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +37,7 @@ import org.springframework.stereotype.Component;
  * Executes untrusted code inside hardened, non-root, network-disabled ephemeral Docker containers.
  */
 @Component
+@ConditionalOnProperty(prefix = "app.execution", name = "mode", havingValue = "local", matchIfMissing = true)
 public class DockerSandboxExecutor implements SandboxCommandExecutor {
 
 	private static final Logger log = LoggerFactory.getLogger(DockerSandboxExecutor.class);
@@ -67,43 +72,96 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 	@Override
 	public SandboxProbeResult probe(ExecutionProperties props, Set<String> requiredImages) {
 		if (!props.enabled()) {
-			return new SandboxProbeResult(false, "Code execution is disabled in server configuration.", Set.of());
+			return new SandboxProbeResult(
+					false,
+					"Code execution is disabled in server configuration.",
+					Set.of(),
+					SandboxHealthState.DISABLED,
+					SandboxFailureCategory.DISABLED,
+					null);
 		}
 
+		String endpointError = validateDockerEndpointSecurity(props);
+		if (endpointError != null) {
+			return new SandboxProbeResult(
+					false,
+					endpointError,
+					Set.of(),
+					SandboxHealthState.DOCKER_UNAVAILABLE,
+					SandboxFailureCategory.DOCKER_DAEMON_TLS_OR_AUTH,
+					null);
+		}
+
+		long connectTimeoutMs = Math.max(500L, props.dockerConnectTimeoutMs());
+		String daemonVersion = null;
 		try {
-			ProcessBuilder infoPb = new ProcessBuilder(
-					props.dockerBinary(), "info", "--format", "{{.ServerVersion}}");
-			scrubHostSecrets(infoPb);
-			infoPb.redirectErrorStream(true);
-			Process infoProcess = infoPb.start();
-			boolean finished = infoProcess.waitFor(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-			if (!finished) {
-				infoProcess.destroyForcibly();
-				return new SandboxProbeResult(
-						false,
-						"Container runtime health check timed out. Ensure Docker daemon is running.",
-						Set.of());
+			ProcessBuilder versionPb = new ProcessBuilder(
+					props.dockerBinary(), "version", "--format", "{{.Server.Version}}|{{.Client.Version}}");
+			configureDockerProcessEnv(versionPb, props);
+			versionPb.redirectErrorStream(true);
+			Process versionProcess = versionPb.start();
+			String versionOutput;
+			try (InputStream is = versionProcess.getInputStream()) {
+				versionOutput = new String(is.readAllBytes(), StandardCharsets.UTF_8).trim();
 			}
-			if (infoProcess.exitValue() != 0) {
+			boolean finished = versionProcess.waitFor(connectTimeoutMs, TimeUnit.MILLISECONDS);
+			if (!finished) {
+				versionProcess.destroyForcibly();
 				return new SandboxProbeResult(
 						false,
-						"Docker execution sandbox is unavailable. Start Docker Desktop / container daemon and retry.",
-						Set.of());
+						"Docker daemon connection timed out. Ensure Docker daemon is running and reachable.",
+						Set.of(),
+						SandboxHealthState.DOCKER_UNAVAILABLE,
+						SandboxFailureCategory.DOCKER_DAEMON_CONNECTION,
+						null);
+			}
+			if (versionProcess.exitValue() != 0) {
+				String lower = versionOutput.toLowerCase(Locale.ROOT);
+				if (lower.contains("tls") || lower.contains("certificate") || lower.contains("x509")
+						|| lower.contains("unauthorized") || lower.contains("permission denied")) {
+					return new SandboxProbeResult(
+							false,
+							"Docker daemon authentication or TLS handshake failed. Verify socket permissions or TLS certificates.",
+							Set.of(),
+							SandboxHealthState.DOCKER_UNAVAILABLE,
+							SandboxFailureCategory.DOCKER_DAEMON_TLS_OR_AUTH,
+							null);
+				}
+				return new SandboxProbeResult(
+						false,
+						"Docker daemon unavailable. Ensure container daemon is running and accessible.",
+						Set.of(),
+						SandboxHealthState.DOCKER_UNAVAILABLE,
+						SandboxFailureCategory.DOCKER_DAEMON_CONNECTION,
+						null);
+			}
+			String[] verParts = versionOutput.split("\\|", 2);
+			if (verParts.length > 0 && !verParts[0].isBlank()) {
+				daemonVersion = verParts[0].trim();
 			}
 		} catch (IOException ex) {
 			return new SandboxProbeResult(
 					false,
 					"Container runtime binary was not found on this host. Docker is required for safe sandboxed execution.",
-					Set.of());
+					Set.of(),
+					SandboxHealthState.DOCKER_UNAVAILABLE,
+					SandboxFailureCategory.DOCKER_DAEMON_CONNECTION,
+					null);
 		} catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
-			return new SandboxProbeResult(false, "Sandbox readiness check was interrupted.", Set.of());
+			return new SandboxProbeResult(
+					false,
+					"Sandbox readiness check was interrupted.",
+					Set.of(),
+					SandboxHealthState.DOCKER_UNAVAILABLE,
+					SandboxFailureCategory.INTERRUPTED,
+					null);
 		}
 
-		Set<String> listedTags = listLocalImageTags(props.dockerBinary());
+		Set<String> listedTags = listLocalImageTags(props.dockerBinary(), props);
 		Set<String> available = new HashSet<>();
 		for (String image : requiredImages) {
-			if (listedTags.contains(image) || isImagePresent(props.dockerBinary(), image)) {
+			if (listedTags.contains(image) || isImagePresent(props.dockerBinary(), image, props)) {
 				available.add(image);
 			}
 		}
@@ -111,23 +169,41 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 		if (available.isEmpty()) {
 			return new SandboxProbeResult(
 					false,
-					"Docker daemon is running, but no verified language sandbox images are installed locally yet.",
-					Set.of());
+					"Docker daemon is reachable, but required execution runtime images are not installed yet.",
+					Set.of(),
+					SandboxHealthState.DEGRADED,
+					SandboxFailureCategory.DOCKER_IMAGE_UNAVAILABLE,
+					daemonVersion);
 		}
 
 		SmokeCheckOutcome smoke = runSecuritySmokeProbe(props, available);
 		if (!smoke.passed()) {
-			return new SandboxProbeResult(false, smoke.message(), Set.of());
+			return new SandboxProbeResult(
+					false,
+					smoke.message(),
+					Set.of(),
+					SandboxHealthState.DOCKER_UNAVAILABLE,
+					SandboxFailureCategory.CONTAINER_STARTUP,
+					daemonVersion);
 		}
 
 		if (available.size() < requiredImages.size()) {
 			return new SandboxProbeResult(
 					true,
-					"Isolated Docker execution sandbox is verified (" + available.size()
-							+ " of " + requiredImages.size() + " language images installed).",
-					available);
+					"Sandbox ready (" + available.size()
+							+ " of " + requiredImages.size() + " language runtime images verified).",
+					available,
+					SandboxHealthState.READY,
+					SandboxFailureCategory.NONE,
+					daemonVersion);
 		}
-		return new SandboxProbeResult(true, "Isolated Docker execution sandbox is verified and ready.", available);
+		return new SandboxProbeResult(
+				true,
+				"Sandbox ready",
+				available,
+				SandboxHealthState.READY,
+				SandboxFailureCategory.NONE,
+				daemonVersion);
 	}
 
 	@Override
@@ -427,14 +503,59 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 				"-e", "HOME=/tmp",
 				"-e", "LANG=C.UTF-8",
 				"-v", mountSpec,
-				"-i",
-				spec.image()));
+				"-i"));
+		if (properties.dockerRuntime() != null && properties.dockerRuntime().matches("^[a-zA-Z0-9_-]{1,32}$")) {
+			cmd.add("--runtime=" + properties.dockerRuntime());
+		}
+		cmd.add(spec.image());
 		cmd.addAll(spec.command());
 		return cmd;
 	}
 
-	private static void scrubHostSecrets(ProcessBuilder pb) {
+	public static String validateDockerEndpointSecurity(ExecutionProperties props) {
+		String configuredHost = firstNonBlank(props.dockerHost(), System.getenv("DOCKER_HOST"));
+		if (configuredHost == null) {
+			return null;
+		}
+		String lower = configuredHost.trim().toLowerCase(Locale.ROOT);
+		if (lower.startsWith("tcp://") || lower.startsWith("http://")) {
+			String tlsVerify = firstNonBlank(props.dockerTlsVerify(), System.getenv("DOCKER_TLS_VERIFY"));
+			boolean tlsEnabled = "1".equals(tlsVerify) || "true".equalsIgnoreCase(tlsVerify);
+			String certPath = firstNonBlank(props.dockerCertPath(), System.getenv("DOCKER_CERT_PATH"));
+			if (!tlsEnabled || certPath == null || !Files.isDirectory(Path.of(certPath))) {
+				return "Refusing unauthenticated Docker TCP endpoint; configure DOCKER_TLS_VERIFY=1 and valid DOCKER_CERT_PATH.";
+			}
+		}
+		return null;
+	}
+
+	private static String firstNonBlank(String a, String b) {
+		if (a != null && !a.isBlank()) {
+			return a.trim();
+		}
+		if (b != null && !b.isBlank()) {
+			return b.trim();
+		}
+		return null;
+	}
+
+	private void scrubHostSecrets(ProcessBuilder pb) {
+		configureDockerProcessEnv(pb, this.properties);
+	}
+
+	private static void configureDockerProcessEnv(ProcessBuilder pb, ExecutionProperties props) {
 		pb.environment().keySet().retainAll(SAFE_DOCKER_CLI_ENV_KEYS);
+		if (props != null) {
+			if (props.dockerHost() != null && !props.dockerHost().isBlank()) {
+				pb.environment().put("DOCKER_HOST", props.dockerHost());
+			}
+			if (props.dockerTlsVerify() != null && !props.dockerTlsVerify().isBlank()) {
+				pb.environment().put("DOCKER_TLS_VERIFY", props.dockerTlsVerify());
+			}
+			if (props.dockerCertPath() != null && !props.dockerCertPath().isBlank()) {
+				pb.environment().put("DOCKER_CERT_PATH", props.dockerCertPath());
+			}
+		}
 	}
 
 	private SmokeCheckOutcome runSecuritySmokeProbe(
@@ -474,14 +595,15 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 						+ "echo SMOKE=OK");
 		try {
 			ProcessBuilder pb = new ProcessBuilder(cmd);
-			scrubHostSecrets(pb);
+			configureDockerProcessEnv(pb, props);
 			pb.redirectErrorStream(true);
 			Process process = pb.start();
 			String output;
 			try (InputStream is = process.getInputStream()) {
 				output = new String(is.readAllBytes(), StandardCharsets.UTF_8);
 			}
-			boolean finished = process.waitFor(SMOKE_PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			long smokeTimeoutMs = Math.max(SMOKE_PROBE_TIMEOUT_MS, props.dockerOperationTimeoutMs());
+			boolean finished = process.waitFor(smokeTimeoutMs, TimeUnit.MILLISECONDS);
 			if (!finished) {
 				forceKillContainer(containerName);
 				process.destroyForcibly();
@@ -532,15 +654,16 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 		return availableImages.stream().findFirst().orElse(null);
 	}
 
-	private Set<String> listLocalImageTags(String dockerBinary) {
+	private Set<String> listLocalImageTags(String dockerBinary, ExecutionProperties props) {
 		Set<String> tags = new HashSet<>();
+		long opTimeoutMs = props != null ? Math.max(2000L, props.dockerOperationTimeoutMs()) : PROBE_TIMEOUT_MS;
 		try {
 			ProcessBuilder pb = new ProcessBuilder(
 					dockerBinary, "images", "--format", "{{.Repository}}:{{.Tag}}");
-			scrubHostSecrets(pb);
+			configureDockerProcessEnv(pb, props);
 			pb.redirectErrorStream(true);
 			Process process = pb.start();
-			boolean finished = process.waitFor(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			boolean finished = process.waitFor(opTimeoutMs, TimeUnit.MILLISECONDS);
 			if (!finished) {
 				process.destroyForcibly();
 				return tags;
@@ -564,14 +687,15 @@ public class DockerSandboxExecutor implements SandboxCommandExecutor {
 		return tags;
 	}
 
-	private boolean isImagePresent(String dockerBinary, String image) {
+	private boolean isImagePresent(String dockerBinary, String image, ExecutionProperties props) {
+		long opTimeoutMs = props != null ? Math.max(2000L, props.dockerOperationTimeoutMs()) : PROBE_TIMEOUT_MS;
 		try {
 			ProcessBuilder pb = new ProcessBuilder(
 					dockerBinary, "image", "inspect", "--format", "{{.Id}}", image);
-			scrubHostSecrets(pb);
+			configureDockerProcessEnv(pb, props);
 			pb.redirectErrorStream(true);
 			Process process = pb.start();
-			boolean finished = process.waitFor(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+			boolean finished = process.waitFor(opTimeoutMs, TimeUnit.MILLISECONDS);
 			if (!finished) {
 				process.destroyForcibly();
 				return false;

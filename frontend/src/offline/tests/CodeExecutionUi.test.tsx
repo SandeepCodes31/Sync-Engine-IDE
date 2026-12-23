@@ -633,6 +633,7 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
         return jsonResponse({
           data: {
             sandboxAvailable: false,
+            sandboxStatus: 'DOCKER_UNAVAILABLE',
             sandboxMessage: 'Docker execution sandbox is unavailable. Start Docker Desktop and retry.',
             limits: {
               maxExecutionTimeMs: 5000,
@@ -731,6 +732,7 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     expect(runBtn).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Terminal' }))
     expect(await screen.findByText(/Docker execution sandbox is unavailable/i)).toBeInTheDocument()
+    expect(screen.getByTestId('sandbox-readiness-badge')).toHaveTextContent('Docker daemon unavailable')
     expect(screen.getByRole('button', { name: 'Recheck sandbox' })).toBeInTheDocument()
   }, 15000)
 })

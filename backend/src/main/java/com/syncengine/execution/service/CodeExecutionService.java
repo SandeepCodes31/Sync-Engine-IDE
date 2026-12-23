@@ -15,11 +15,13 @@ import com.syncengine.execution.dto.ExecutionStreamEvent;
 import com.syncengine.execution.dto.SubmitExecutionRequest;
 import com.syncengine.execution.exception.ExecutionQueueFullException;
 import com.syncengine.execution.exception.ExecutionUnavailableException;
+import com.syncengine.execution.health.SandboxHealthMonitor;
 import com.syncengine.execution.model.ExecutionLanguage;
 import com.syncengine.execution.model.ExecutionStatus;
 import com.syncengine.execution.sandbox.SandboxCommandExecutor;
 import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionResult;
 import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionSpec;
+import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxHealthState;
 import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxProbeResult;
 import com.syncengine.execution.sandbox.SandboxCommandExecutor.StreamListener;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -83,9 +85,11 @@ public class CodeExecutionService {
 	private final ConcurrentHashMap<String, Deque<Instant>> submissionTimestampsByUser =
 			new ConcurrentHashMap<>();
 	private final AtomicReference<CachedProbe> cachedProbeRef = new AtomicReference<>();
+	private ObjectProvider<SandboxHealthMonitor> healthMonitorProvider;
 	private ObjectProvider<SyncPerformanceMetrics> metricsProvider;
 	private ObjectProvider<SimpMessagingTemplate> messagingTemplateProvider;
 
+	@Autowired
 	public CodeExecutionService(
 			ExecutionProperties properties,
 			SandboxCommandExecutor sandboxExecutor,
@@ -156,7 +160,21 @@ public class CodeExecutionService {
 						? probe.statusMessage()
 						: "Docker daemon is reachable, but no verified language images are pulled yet.";
 
-		return new ExecutionCapabilitiesResponse(anyLanguageAvailable, message, limits, languageDtos);
+		String statusCode = resolvePublicSandboxStatus(probe, anyLanguageAvailable);
+		return new ExecutionCapabilitiesResponse(anyLanguageAvailable, message, limits, languageDtos, statusCode);
+	}
+
+	private static String resolvePublicSandboxStatus(SandboxProbeResult probe, boolean anyLanguageAvailable) {
+		if (probe.state() == SandboxHealthState.DISABLED) {
+			return "DISABLED";
+		}
+		if (anyLanguageAvailable && probe.daemonAvailable()) {
+			return "READY";
+		}
+		if (probe.state() != null) {
+			return probe.state().name();
+		}
+		return "UNAVAILABLE";
 	}
 
 	public ExecutionResponse submitExecution(SubmitExecutionRequest request, String userId) {
@@ -261,6 +279,11 @@ public class CodeExecutionService {
 	}
 
 	@Autowired(required = false)
+	public void setSandboxHealthMonitorProvider(ObjectProvider<SandboxHealthMonitor> provider) {
+		this.healthMonitorProvider = provider;
+	}
+
+	@Autowired(required = false)
 	public void setMessagingTemplateProvider(ObjectProvider<SimpMessagingTemplate> provider) {
 		this.messagingTemplateProvider = provider;
 	}
@@ -351,6 +374,10 @@ public class CodeExecutionService {
 	}
 
 	private SandboxProbeResult probeCapabilities(boolean forceRefresh) {
+		SandboxHealthMonitor monitor = healthMonitorProvider != null ? healthMonitorProvider.getIfAvailable() : null;
+		if (monitor != null) {
+			return monitor.probeCapabilities(forceRefresh);
+		}
 		Instant now = clock.instant();
 		CachedProbe cached = cachedProbeRef.get();
 		if (!forceRefresh
@@ -698,6 +725,7 @@ public class CodeExecutionService {
 			if (m != null) {
 				m.decrementExecutionQueueDepth();
 			}
+			sandboxExecutor.cleanupExecution(job.executionId());
 			deleteRecursivelyQuietly(workDir);
 		}
 	}
