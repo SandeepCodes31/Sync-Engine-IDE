@@ -471,7 +471,7 @@ class Phase18SecurityHardeningTest {
 	@Test
 	void onlineCompilerProviderEnforcesHttpsInProdAndNeverLeaksApiKeys() {
 		ExecutionProperties execProps = new ExecutionProperties(
-				true, 4, 12, 2, 60, 20, 102400, 32768, 1048576, 60000L);
+				4, 12, 2, 60, 20, 102400, 32768, 1048576, 60000L);
 		OnlineCompilerProperties insecureProdProps = new OnlineCompilerProperties(
 				true, "http://api.onlinecompiler.io", "super-secret-token-1234",
 				5000L, 10000L, 10, 512, 131072, 50);

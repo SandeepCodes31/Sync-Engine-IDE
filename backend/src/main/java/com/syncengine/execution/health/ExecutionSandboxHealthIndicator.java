@@ -1,6 +1,5 @@
 package com.syncengine.execution.health;
 
-import com.syncengine.execution.config.ExecutionProperties;
 import com.syncengine.execution.config.OnlineCompilerProperties;
 import com.syncengine.execution.dto.ExecutionCapabilitiesResponse;
 import com.syncengine.execution.service.CodeExecutionService;
@@ -17,28 +16,25 @@ import org.springframework.stereotype.Component;
 @Component("executionSandbox")
 public class ExecutionSandboxHealthIndicator implements HealthIndicator {
 
-	private final ExecutionProperties executionProperties;
 	private final OnlineCompilerProperties compilerProperties;
 	private final CodeExecutionService executionService;
 
 	public ExecutionSandboxHealthIndicator(
-			ExecutionProperties executionProperties,
 			OnlineCompilerProperties compilerProperties,
 			CodeExecutionService executionService) {
-		this.executionProperties = executionProperties;
 		this.compilerProperties = compilerProperties;
 		this.executionService = executionService;
 	}
 
 	@Override
 	public Health health() {
-		if (!executionProperties.enabled() || !compilerProperties.enabled()) {
+		if (!compilerProperties.enabled()) {
 			return Health.up()
 					.withDetail("enabled", false)
 					.withDetail("provider", "onlinecompiler")
 					.withDetail("available", false)
 					.withDetail("state", "DISABLED")
-					.withDetail("statusMessage", "Code execution is disabled by configuration")
+					.withDetail("statusMessage", "Code execution is disabled by configuration (ONLINE_COMPILER_ENABLED=false)")
 					.build();
 		}
 

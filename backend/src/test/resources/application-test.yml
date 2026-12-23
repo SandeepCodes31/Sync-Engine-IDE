@@ -33,7 +33,6 @@ app:
     max-event-bytes: 131072
     publish-timeout-ms: 2000
   execution:
-    enabled: true
     max-concurrent-executions: 4
     max-queued-executions: 12
     max-pending-per-user: 4

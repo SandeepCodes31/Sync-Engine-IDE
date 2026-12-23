@@ -8,11 +8,11 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * Validated governance and resource limits for workspace-scoped code execution.
+ * Provider activation is governed solely by {@link OnlineCompilerProperties#enabled()}.
  */
 @Validated
 @ConfigurationProperties(prefix = "app.execution")
 public record ExecutionProperties(
-		@DefaultValue("true") boolean enabled,
 		@DefaultValue("4") @Min(1) int maxConcurrentExecutions,
 		@DefaultValue("12") @Min(1) int maxQueuedExecutions,
 		@DefaultValue("2") @Min(1) int maxPendingPerUser,

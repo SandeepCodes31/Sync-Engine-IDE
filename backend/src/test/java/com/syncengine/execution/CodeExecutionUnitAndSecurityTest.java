@@ -36,7 +36,7 @@ class CodeExecutionUnitAndSecurityTest {
 	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private static ExecutionProperties defaultExecProps() {
-		return new ExecutionProperties(true, 4, 12, 2, 60, 20, 102400, 32768, 1048576, 1000L);
+		return new ExecutionProperties(4, 12, 2, 60, 20, 102400, 32768, 1048576, 1000L);
 	}
 
 	private static OnlineCompilerProperties props(
@@ -63,6 +63,16 @@ class CodeExecutionUnitAndSecurityTest {
 		MockEnvironment prodEnv = new MockEnvironment();
 		prodEnv.setActiveProfiles("prod");
 
+		OnlineCompilerExecutionProvider disabledProvider = new OnlineCompilerExecutionProvider(
+				defaultExecProps(),
+				props(false, "https://api.onlinecompiler.io", "some-key", 5000L, 131072, 50),
+				prodEnv,
+				MAPPER,
+				Clock.systemUTC());
+		ProviderStatus disabledStatus = disabledProvider.checkHealth(true);
+		assertThat(disabledStatus.available()).isFalse();
+		assertThat(disabledStatus.state()).isEqualTo("DISABLED");
+
 		OnlineCompilerExecutionProvider missingKey = new OnlineCompilerExecutionProvider(
 				defaultExecProps(),
 				props(true, "https://api.onlinecompiler.io", "", 5000L, 131072, 50),
@@ -71,7 +81,7 @@ class CodeExecutionUnitAndSecurityTest {
 				Clock.systemUTC());
 		ProviderStatus missingKeyStatus = missingKey.checkHealth(true);
 		assertThat(missingKeyStatus.available()).isFalse();
-		assertThat(missingKeyStatus.state()).isEqualTo("PROVIDER_UNAVAILABLE");
+		assertThat(missingKeyStatus.state()).isEqualTo("API_KEY_MISSING");
 		assertThatThrownBy(() -> missingKey.execute(new ProviderExecutionRequest(
 				"exec-1", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
 				.isInstanceOf(ExecutionProviderException.class)
@@ -240,12 +250,14 @@ class CodeExecutionUnitAndSecurityTest {
 			assertThat(oomRes.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
 			assertThat(oomRes.errorMessage()).containsIgnoringCase("memory");
 
-			// 6. Bad auth (must not leak API key)
+			// 6. Bad auth (must not leak API key and must surface AUTHENTICATION_FAILED status)
 			scenario.set("bad_auth");
 			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
 					"exec-403", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
 					.isInstanceOf(ExecutionProviderException.class)
 					.satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(secretKey));
+			assertThat(provider.checkHealth(false).state()).isEqualTo("AUTHENTICATION_FAILED");
+			assertThat(provider.checkHealth(true).state()).isEqualTo("READY");
 
 			// 7. HTTP 429 Retry-After
 			scenario.set("rate_limit");

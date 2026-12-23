@@ -126,8 +126,7 @@ This document is derived from a source-level audit of the Sync Engine Spring Boo
 
 | Variable Name | Purpose | Required? | Default Value | Production (Render) Value | Secret? | Source | Notes |
 |---|---|---|---|---|---|---|---|
-| `EXECUTION_ENABLED` | Master toggle for execution orchestration (`app.execution.enabled`) | Conditional | `true` | **`true`** (when `ONLINE_COMPILER_API_KEY` is set) | No | `application.yml`, `application-prod.yml` | Disables code execution cleanly when `false`. |
-| `ONLINE_COMPILER_ENABLED` | Enables `OnlineCompilerExecutionProvider` (`app.execution.online-compiler.enabled`) | Conditional | `true` | **`true`** | No | `OnlineCompilerProperties.java` | Must be paired with `ONLINE_COMPILER_API_KEY`. |
+| `ONLINE_COMPILER_ENABLED` | Single authoritative switch for code execution (`app.execution.online-compiler.enabled`) | Conditional | `true` | **`true`** | No | `OnlineCompilerProperties.java` | Legacy `EXECUTION_ENABLED` from the old Docker sandbox is obsolete and ignored. |
 | `ONLINE_COMPILER_BASE_URL` | OnlineCompiler.io API base URL (`https://` required in `prod`) | No | `https://api.onlinecompiler.io` | `https://api.onlinecompiler.io` | No | `OnlineCompilerProperties.java` | Non-HTTPS URLs rejected in `prod`. |
 | `ONLINE_COMPILER_API_KEY` | Private API key passed in `Authorization` header to `POST /api/run-code-sync/` | **Yes** (when enabled) | `""` | **Required in Render** | **Yes** | `OnlineCompilerProperties.java` | **NEVER set in Vercel / frontend!** |
 | `ONLINE_COMPILER_CONNECT_TIMEOUT` | HTTP connect timeout (ms) | No | `5000` | `5000` | No | `OnlineCompilerProperties.java` | Min `500` ms. |
@@ -195,7 +194,6 @@ REDIS_USERNAME=default
 REDIS_PASSWORD=<YOUR_REDIS_PASSWORD>
 REDIS_SSL_ENABLED=false
 
-EXECUTION_ENABLED=true
 ONLINE_COMPILER_ENABLED=true
 ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io
 ONLINE_COMPILER_API_KEY=<YOUR_ONLINECOMPILER_API_KEY>
@@ -225,8 +223,8 @@ ONLINE_COMPILER_API_KEY=<YOUR_ONLINECOMPILER_API_KEY>
 10. **`REDIS_HOST`**, **`REDIS_PORT`**, **`REDIS_USERNAME`**, **`REDIS_PASSWORD`**, **`REDIS_SSL_ENABLED`** *(Mandatory when `REDIS_ENABLED=true`)*
     - Obtain from: **Redis Cloud Console -> Database -> Configuration / Public endpoint**.
     - Note for this project's tested Redis Cloud DB: `REDIS_PORT=15939`, `REDIS_USERNAME=default`, `REDIS_SSL_ENABLED=false` (non-TLS endpoint verified with `PONG`). Use `true` only if your Redis Cloud subscription enforces TLS on a TLS port. | `REDIS_PASSWORD` is **SECRET**.
-11. **`EXECUTION_ENABLED=true`** + **`ONLINE_COMPILER_API_KEY`** *(Required for Code Execution on Render)*
-    - Value: `EXECUTION_ENABLED=true`, `ONLINE_COMPILER_ENABLED=true`, `ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io`, `ONLINE_COMPILER_API_KEY=<YOUR_KEY>` | `ONLINE_COMPILER_API_KEY` is **SECRET** (keep strictly in Render backend env, never in Vercel). If omitted, execution cleanly reports `Provider Unavailable` while Render health readiness remains `UP`.
+11. **`ONLINE_COMPILER_ENABLED=true`** + **`ONLINE_COMPILER_API_KEY`** *(Required for Code Execution on Render)*
+    - Value: `ONLINE_COMPILER_ENABLED=true`, `ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io`, `ONLINE_COMPILER_API_KEY=<YOUR_KEY>` | `ONLINE_COMPILER_API_KEY` is **SECRET** (keep strictly in Render backend env, never in Vercel). Any stale `EXECUTION_ENABLED=false` variable from the old Docker setup is ignored cleanly; if `ONLINE_COMPILER_API_KEY` is missing, execution reports `API Key Missing` while Render health readiness remains `UP`.
 
 ### Optional Variables (Add Only If Overriding Defaults)
 

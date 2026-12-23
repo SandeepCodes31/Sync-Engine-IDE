@@ -546,8 +546,7 @@ Spring Boot loads environment variables and optional `.env` files (`optional:fil
 | `REDIS_USERNAME` / `REDIS_PASSWORD` | `default` / `""` | When Redis enabled | Redis ACL username and password. |
 | `REDIS_SSL_ENABLED` | `false` | No | Enables TLS for Lettuce Redis connections (`REDIS_SSL_ENABLED=true` for TLS endpoints). |
 | `SYNC_INSTANCE_ID` | `sync-backend-1` | No | Unique node identifier used to filter Redis self-echoes. |
-| `EXECUTION_ENABLED` | `true` | No | Master toggle for remote code execution orchestration. |
-| `ONLINE_COMPILER_ENABLED` | `true` | No | Enables `OnlineCompilerExecutionProvider`. |
+| `ONLINE_COMPILER_ENABLED` | `true` | No | Single authoritative switch enabling `OnlineCompilerExecutionProvider`. |
 | `ONLINE_COMPILER_BASE_URL` | `https://api.onlinecompiler.io` | No | OnlineCompiler.io HTTPS endpoint base URL. |
 | `ONLINE_COMPILER_API_KEY` | `<private-api-key>` | **Yes (execution)** | Private API key passed in `Authorization` header (backend-only; never put in Vercel). |
 | `ONLINE_COMPILER_TIME_LIMIT_SECONDS` | `10` | No | Execution timeout cap in seconds (`1..30`). |
@@ -676,7 +675,7 @@ Sync Engine separates its **static React SPA frontend** from its **stateful Spri
    - Configure `VITE_API_BASE_URL` (e.g. `https://sync-engine-backend-498c.onrender.com/api/v1`) and `VITE_WS_URL` (e.g. `wss://sync-engine-backend-498c.onrender.com/ws`), or serve via Docker/Nginx using `SYNC_PUBLIC_API_BASE_URL` and `SYNC_PUBLIC_WS_URL`.
 2. **Backend on Render (`https://sync-engine-backend-498c.onrender.com`) or Container Host:**
    - Deploy `backend/Dockerfile` on Render (Root Directory `backend`) or `docker-compose.prod.yml` behind Nginx TLS.
-   - Set `SPRING_PROFILES_ACTIVE=prod`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=None` (for cross-origin Vercel + Render), strong 256-bit `JWT_SECRET`, `ONLINE_COMPILER_API_KEY`, `EXECUTION_ENABLED=true`, `ONLINE_COMPILER_ENABLED=true`, and exact HTTPS `FRONTEND_ORIGIN`.
+   - Set `SPRING_PROFILES_ACTIVE=prod`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=None` (for cross-origin Vercel + Render), strong 256-bit `JWT_SECRET`, `ONLINE_COMPILER_API_KEY`, `ONLINE_COMPILER_ENABLED=true`, and exact HTTPS `FRONTEND_ORIGIN`.
 3. **Managed Databases:**
    - **MongoDB Atlas** for `MONGODB_URI` / `MONGODB_DATABASE` (durable application data & GridFS).
    - **Redis Cloud** (or private Redis) for `REDIS_ENABLED=true` across multiple backend replicas (`REDIS_SSL_ENABLED=true` when TLS is configured).

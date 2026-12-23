@@ -116,11 +116,11 @@ public class OnlineCompilerExecutionProvider implements ExecutionProvider {
 
 	@Override
 	public ProviderStatus checkHealth(boolean forceRefresh) {
-		if (!executionProperties.enabled() || !properties.enabled()) {
+		if (!properties.enabled()) {
 			return new ProviderStatus(
 					false,
 					"DISABLED",
-					"Code execution is disabled by backend configuration.",
+					"Code execution is disabled by configuration (ONLINE_COMPILER_ENABLED=false).",
 					Set.of(),
 					false,
 					PROVIDER_ID);
@@ -137,8 +137,8 @@ public class OnlineCompilerExecutionProvider implements ExecutionProvider {
 		if (properties.apiKey().isBlank()) {
 			return new ProviderStatus(
 					false,
-					"PROVIDER_UNAVAILABLE",
-					"Code execution provider API key is not configured on the backend.",
+					"API_KEY_MISSING",
+					"OnlineCompiler.io API key is missing. Configure ONLINE_COMPILER_API_KEY on the backend.",
 					Set.of(),
 					false,
 					PROVIDER_ID);
@@ -238,9 +238,10 @@ public class OnlineCompilerExecutionProvider implements ExecutionProvider {
 
 	@Override
 	public ProviderExecutionResult execute(ProviderExecutionRequest request) {
-		if (!executionProperties.enabled() || !properties.enabled()) {
+		if (!properties.enabled()) {
 			throw new ExecutionProviderException(
-					"Code execution is disabled by configuration.", HttpStatus.SERVICE_UNAVAILABLE);
+					"Code execution is disabled by configuration (ONLINE_COMPILER_ENABLED=false).",
+					HttpStatus.SERVICE_UNAVAILABLE);
 		}
 		if (!isValidEndpointUrl(properties.baseUrl())) {
 			throw new ExecutionProviderException(
@@ -248,7 +249,8 @@ public class OnlineCompilerExecutionProvider implements ExecutionProvider {
 		}
 		if (properties.apiKey().isBlank()) {
 			throw new ExecutionProviderException(
-					"Execution provider API key is not configured on the backend.", HttpStatus.SERVICE_UNAVAILABLE);
+					"OnlineCompiler.io API key is missing. Configure ONLINE_COMPILER_API_KEY on the backend.",
+					HttpStatus.SERVICE_UNAVAILABLE);
 		}
 
 		enforceProviderRateWindow();
@@ -317,8 +319,17 @@ public class OnlineCompilerExecutionProvider implements ExecutionProvider {
 		if (statusCode == 401 || statusCode == 403 || statusCode == 404) {
 			log.error("OnlineCompiler rejected backend request with HTTP {} for executionId={}",
 					statusCode, request.executionId());
+			cachedHealthRef.set(new CachedHealth(
+					new ProviderStatus(
+							false,
+							"AUTHENTICATION_FAILED",
+							"OnlineCompiler.io API authentication failed. Verify ONLINE_COMPILER_API_KEY on the backend.",
+							Set.of(),
+							false,
+							PROVIDER_ID),
+					clock.instant()));
 			throw new ExecutionProviderException(
-					"Execution provider authentication or configuration failed. Contact administrator.",
+					"OnlineCompiler.io API authentication failed. Verify ONLINE_COMPILER_API_KEY on the backend.",
 					HttpStatus.SERVICE_UNAVAILABLE);
 		}
 		if (statusCode == 429) {

@@ -114,7 +114,7 @@ Sync Engine enforces defense-in-depth at the backend API, WebSocket/STOMP, CRDT,
 
 - Refresh token reuse detection and JWT validation cover issued access/refresh tokens; immediate mid-window access-token revocation on password change/logout relies on short access-token TTL (15m) plus connection re-checks on new/reconnecting sessions.
 - Rate limits in single-node mode (`app.redis.enabled=false`) are local to that backend instance; multi-instance deployments require healthy Redis for shared counters.
-- Code execution delegates to the third-party OnlineCompiler.io API over HTTPS (`EXECUTION_ENABLED=true`, `ONLINE_COMPILER_API_KEY`) and supports batch pre-run `stdin` (`input`), not interactive mid-run stdin streaming or persistent shell state.
+- Code execution delegates to the third-party OnlineCompiler.io API over HTTPS (`ONLINE_COMPILER_ENABLED=true`, `ONLINE_COMPILER_API_KEY`) and supports batch pre-run `stdin` (`input`), not interactive mid-run stdin streaming or persistent shell state.
 - `SecurityConfig` sets `X-Frame-Options: DENY` and strict API `Content-Security-Policy`; ensure your static frontend host/CDN serves matching CSP headers tuned for Monaco Editor assets (`worker-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'`).
 
 ---

@@ -18,7 +18,6 @@ app:
   redis:
     enabled: ${REDIS_ENABLED:false}
   execution:
-    enabled: ${EXECUTION_ENABLED:true}
     online-compiler:
       enabled: ${ONLINE_COMPILER_ENABLED:true}
       base-url: ${ONLINE_COMPILER_BASE_URL:https://api.onlinecompiler.io}

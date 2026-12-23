@@ -35,9 +35,12 @@ export interface LanguageCapability {
 export type SandboxHealthStatus =
   | 'READY'
   | 'CHECKING'
+  | 'DISABLED'
+  | 'API_KEY_MISSING'
+  | 'AUTHENTICATION_FAILED'
+  | 'RATE_LIMIT_EXCEEDED'
   | 'DEGRADED'
   | 'PROVIDER_UNAVAILABLE'
-  | 'DISABLED'
   | 'UNAVAILABLE'
 
 export interface ExecutionCapabilities {
@@ -180,6 +183,18 @@ export function formatSandboxStatusLabel(
   }
   if (status === 'READY' || (available && !status)) {
     return 'Ready'
+  }
+  if (status === 'DISABLED') {
+    return 'Execution Disabled'
+  }
+  if (status === 'API_KEY_MISSING') {
+    return 'API Key Missing'
+  }
+  if (status === 'AUTHENTICATION_FAILED') {
+    return 'Authentication Failed'
+  }
+  if (status === 'RATE_LIMIT_EXCEEDED') {
+    return 'Rate Limit Exceeded'
   }
   return 'Provider Unavailable'
 }

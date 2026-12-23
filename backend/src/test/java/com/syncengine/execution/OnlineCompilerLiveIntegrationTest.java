@@ -26,7 +26,7 @@ class OnlineCompilerLiveIntegrationTest {
 	@Test
 	void executesJavaPythonCppCJavascriptStdinAndCompileErrorAgainstRealOnlineCompilerApi() {
 		String apiKey = System.getenv("ONLINE_COMPILER_API_KEY");
-		ExecutionProperties execProps = new ExecutionProperties(true, 4, 12, 2, 60, 20, 102400, 32768, 1048576, 60000L);
+		ExecutionProperties execProps = new ExecutionProperties(4, 12, 2, 60, 20, 102400, 32768, 1048576, 60000L);
 		OnlineCompilerProperties ocProps = new OnlineCompilerProperties(
 				true,
 				"https://api.onlinecompiler.io",

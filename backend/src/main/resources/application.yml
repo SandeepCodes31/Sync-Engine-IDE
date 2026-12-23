@@ -86,7 +86,6 @@ app:
     max-event-bytes: ${REDIS_MAX_EVENT_BYTES:131072}
     publish-timeout-ms: ${REDIS_PUBLISH_TIMEOUT_MS:2000}
   execution:
-    enabled: ${EXECUTION_ENABLED:true}
     max-concurrent-executions: ${EXECUTION_MAX_CONCURRENT:4}
     max-queued-executions: ${EXECUTION_MAX_QUEUED:12}
     max-pending-per-user: ${EXECUTION_MAX_PENDING_PER_USER:2}
