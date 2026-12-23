@@ -18,6 +18,8 @@ interface IntegratedTerminalProps {
   terminalRef?: React.Ref<IntegratedTerminalHandle>
   fontSize?: number
   autoScroll: boolean
+  onAutoScrollChange?: (next: boolean) => void
+  isVisible?: boolean
   isProcessRunning: boolean
   interactiveStdinSupported?: boolean
   promptLabel?: string
@@ -44,6 +46,8 @@ export function IntegratedTerminal({
   terminalRef,
   fontSize: fontSizeProp,
   autoScroll,
+  onAutoScrollChange,
+  isVisible = true,
   isProcessRunning,
   interactiveStdinSupported = false,
   promptLabel = 'syncengine:/$ ',
@@ -70,6 +74,7 @@ export function IntegratedTerminal({
   const isRunningRef = useRef(isProcessRunning)
   const interactiveStdinSupportedRef = useRef(interactiveStdinSupported)
   const autoScrollRef = useRef(autoScroll)
+  const onAutoScrollChangeRef = useRef(onAutoScrollChange)
   const fontSizeRef = useRef(effectiveFontSize)
   const cursorStyleRef = useRef(terminalPrefs.cursorStyle)
   const cursorBlinkRef = useRef(terminalPrefs.cursorBlink)
@@ -81,6 +86,7 @@ export function IntegratedTerminal({
     isRunningRef.current = isProcessRunning
     interactiveStdinSupportedRef.current = interactiveStdinSupported
     autoScrollRef.current = autoScroll
+    onAutoScrollChangeRef.current = onAutoScrollChange
     fontSizeRef.current = effectiveFontSize
     cursorStyleRef.current = terminalPrefs.cursorStyle
     cursorBlinkRef.current = terminalPrefs.cursorBlink
@@ -91,6 +97,7 @@ export function IntegratedTerminal({
     isProcessRunning,
     interactiveStdinSupported,
     autoScroll,
+    onAutoScrollChange,
     effectiveFontSize,
     terminalPrefs.cursorStyle,
     terminalPrefs.cursorBlink,
@@ -274,6 +281,14 @@ export function IntegratedTerminal({
       }
     })
 
+    const scrollDisposable = term.onScroll((newViewportY) => {
+      const baseY = term.buffer.active.baseY
+      const atBottom = newViewportY >= baseY - 1
+      if (atBottom !== autoScrollRef.current) {
+        onAutoScrollChangeRef.current?.(atBottom)
+      }
+    })
+
     const ro =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
@@ -291,12 +306,23 @@ export function IntegratedTerminal({
 
     return () => {
       ro?.disconnect()
+      scrollDisposable.dispose()
       dataDisposable.dispose()
       term.dispose()
       xtermRef.current = null
       fitAddonRef.current = null
     }
   }, [useXterm])
+
+  useEffect(() => {
+    if (isVisible && xtermRef.current) {
+      try {
+        fitAddonRef.current?.fit()
+      } catch {
+        // Ignore fit error while panel is hidden
+      }
+    }
+  }, [isVisible])
 
   useEffect(() => {
     if (xtermRef.current) {
@@ -452,6 +478,13 @@ export function IntegratedTerminal({
         <pre
           ref={fallbackScrollRef}
           data-testid="execution-stdout"
+          onScroll={(e) => {
+            const el = e.currentTarget
+            const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 8
+            if (atBottom !== autoScrollRef.current) {
+              onAutoScrollChangeRef.current?.(atBottom)
+            }
+          }}
           style={{ fontSize: `${effectiveFontSize}px` }}
           className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono leading-relaxed text-ink"
         >

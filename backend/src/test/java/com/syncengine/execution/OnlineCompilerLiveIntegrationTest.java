@@ -145,12 +145,12 @@ class OnlineCompilerLiveIntegrationTest {
 				    }
 				}
 				""",
-				"Sandeep Pal\n21\n85000.5\n",
+				"Sample User\n42\n100.5\n",
 				15,
 				512,
 				false));
 		assertThat(javaMultiRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
-		assertThat(javaMultiRes.stdout()).contains("Sandeep Pal|21|85000.5");
+		assertThat(javaMultiRes.stdout()).contains("Sample User|42|100.5");
 
 		// TEST 6: Java BufferedReader
 		ProviderExecutionResult brRes = provider.execute(new ProviderExecutionRequest(
@@ -184,9 +184,9 @@ class OnlineCompilerLiveIntegrationTest {
 				public class Main {
 				    public static void main(String[] args) {
 				        Scanner sc = new Scanner(System.in);
-				        System.out.print("Enter your name: ");
-				        String name = sc.nextLine();
-				        System.out.println(name);
+				        System.out.print("Enter input: ");
+				        String val = sc.nextLine();
+				        System.out.println(val);
 				    }
 				}
 				""",
@@ -197,18 +197,40 @@ class OnlineCompilerLiveIntegrationTest {
 		assertThat(noStdinRes.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
 		assertThat(noStdinRes.stderr()).contains("NoSuchElementException");
 
-		// TEST 8: Python multi-line input()
+		// TEST 7b: Invalid numeric input triggers InputMismatchException cleanly
+		ProviderExecutionResult invalidIntRes = provider.execute(new ProviderExecutionRequest(
+				"live-java-mismatch",
+				ExecutionLanguage.JAVA,
+				ExecutionLanguage.JAVA.onlineCompilerId(),
+				"""
+				import java.util.Scanner;
+				public class Main {
+				    public static void main(String[] args) {
+				        Scanner sc = new Scanner(System.in);
+				        int n = sc.nextInt();
+				        System.out.println(n);
+				    }
+				}
+				""",
+				"not_a_number\n",
+				15,
+				512,
+				false));
+		assertThat(invalidIntRes.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
+		assertThat(invalidIntRes.stderr()).contains("InputMismatchException");
+
+		// TEST 8: Python multi-line input() with spaces & special characters
 		ProviderExecutionResult pyMultiRes = provider.execute(new ProviderExecutionRequest(
 				"live-py-input",
 				ExecutionLanguage.PYTHON,
 				ExecutionLanguage.PYTHON.onlineCompilerId(),
-				"name = input('Name: ')\nage = int(input('Age: '))\nprint(f'PY:{name}:{age}')\n",
-				"Sandeep\n21\n",
+				"name = input('Label: ')\ncount = int(input('Count: '))\nprint(f'PY:{name}:{count}')\n",
+				"Test @#$ Item\n42\n",
 				15,
 				256,
 				false));
 		assertThat(pyMultiRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
-		assertThat(pyMultiRes.stdout()).contains("PY:Sandeep:21");
+		assertThat(pyMultiRes.stdout()).contains("PY:Test @#$ Item:42");
 
 		// TEST 9: C scanf
 		ProviderExecutionResult cScanfRes = provider.execute(new ProviderExecutionRequest(
@@ -218,20 +240,20 @@ class OnlineCompilerLiveIntegrationTest {
 				"""
 				#include <stdio.h>
 				int main() {
-				    char name[100];
-				    int age;
-				    scanf("%99s", name);
-				    scanf("%d", &age);
-				    printf("C:%s:%d\\n", name, age);
+				    char label[100];
+				    int count;
+				    scanf("%99s", label);
+				    scanf("%d", &count);
+				    printf("C:%s:%d\\n", label, count);
 				    return 0;
 				}
 				""",
-				"Sandeep\n21\n",
+				"ItemOne\n42\n",
 				15,
 				256,
 				false));
 		assertThat(cScanfRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
-		assertThat(cScanfRes.stdout().trim()).isEqualTo("C:Sandeep:21");
+		assertThat(cScanfRes.stdout().trim()).isEqualTo("C:ItemOne:42");
 
 		// TEST 10: C++ cin
 		ProviderExecutionResult cppCinRes = provider.execute(new ProviderExecutionRequest(
@@ -242,19 +264,19 @@ class OnlineCompilerLiveIntegrationTest {
 				#include <iostream>
 				using namespace std;
 				int main() {
-				    string name;
-				    int age;
-				    cin >> name >> age;
-				    cout << "CPP:" << name << ":" << age << endl;
+				    string label;
+				    int count;
+				    cin >> label >> count;
+				    cout << "CPP:" << label << ":" << count << endl;
 				    return 0;
 				}
 				""",
-				"Sandeep\n21\n",
+				"ItemTwo\n42\n",
 				15,
 				256,
 				false));
 		assertThat(cppCinRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
-		assertThat(cppCinRes.stdout().trim()).isEqualTo("CPP:Sandeep:21");
+		assertThat(cppCinRes.stdout().trim()).isEqualTo("CPP:ItemTwo:42");
 
 		// TEST 11: JavaScript fs.readFileSync(0, 'utf8')
 		ProviderExecutionResult jsStdinRes = provider.execute(new ProviderExecutionRequest(
@@ -262,12 +284,12 @@ class OnlineCompilerLiveIntegrationTest {
 				ExecutionLanguage.JAVASCRIPT,
 				ExecutionLanguage.JAVASCRIPT.onlineCompilerId(),
 				"const fs = require('fs'); console.log('JS:' + fs.readFileSync(0, 'utf8').trim());\n",
-				"Sandeep JS\n",
+				"Sample JS Input\n",
 				15,
 				256,
 				false));
 		assertThat(jsStdinRes.status()).isEqualTo(ExecutionStatus.COMPLETED);
-		assertThat(jsStdinRes.stdout().trim()).isEqualTo("JS:Sandeep JS");
+		assertThat(jsStdinRes.stdout().trim()).isEqualTo("JS:Sample JS Input");
 
 		// TEST 12: Compilation Error
 		ProviderExecutionResult compileErr = provider.execute(new ProviderExecutionRequest(

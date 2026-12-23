@@ -332,6 +332,9 @@ export function WorkspaceEditorPage() {
     useState<ExecutionCapabilities | null>(null)
   const [isLoadingCapabilities, setIsLoadingCapabilities] = useState(false)
   const [executionPanelOpen, setExecutionPanelOpen] = useState(false)
+  const [activeBottomTab, setActiveBottomTab] = useState<IdeBottomTab>('terminal')
+  const activeBottomTabRef = useRef<IdeBottomTab>('terminal')
+  activeBottomTabRef.current = activeBottomTab
   const [executionByFileId, setExecutionByFileId] = useState<
     Record<string, FileExecutionState>
   >({})
@@ -1024,7 +1027,7 @@ export function WorkspaceEditorPage() {
   const activeExecStateForBottom =
     executionByFileId[activeExecKey] ?? DEFAULT_FILE_EXECUTION_STATE
   const bottomHistoryVisible =
-    executionPanelOpen && activeExecStateForBottom.bottomTab === 'history'
+    executionPanelOpen && activeBottomTab === 'history'
 
   useEffect(() => {
     if ((!historyOpen && !bottomHistoryVisible) || !activeFileId || !effectiveWorkspaceId) {
@@ -1534,7 +1537,6 @@ export function WorkspaceEditorPage() {
     updateFileExecutionState(targetKey, (prev) => ({
       ...prev,
       errorMessage: null,
-      bottomTab: 'terminal',
     }))
 
     const effectiveStdin =
@@ -1561,7 +1563,9 @@ export function WorkspaceEditorPage() {
         terminalRef.current?.writeln(`\x1b[90m> ${line}\x1b[0m`)
       }
     }
-    terminalRef.current?.focus()
+    if (activeBottomTabRef.current === 'terminal') {
+      terminalRef.current?.focus()
+    }
 
     try {
       const submitted = await executionService.submitExecution({
@@ -1613,10 +1617,6 @@ export function WorkspaceEditorPage() {
         ...prev,
         result: submitted,
         errorMessage: null,
-        bottomTab:
-          submitted.status === 'COMPILATION_ERROR'
-            ? 'problems'
-            : 'terminal',
       }))
 
       if (isTerminalExecutionStatus(submitted.status)) {
@@ -1674,17 +1674,9 @@ export function WorkspaceEditorPage() {
                 }
               }
 
-              const nextTab: IdeBottomTab =
-                latest.status === 'COMPILATION_ERROR'
-                  ? 'problems'
-                  : 'terminal'
-
               updateFileExecutionState(targetKey, (prev) => ({
                 ...prev,
                 result: latest,
-                bottomTab: isTerminalExecutionStatus(latest.status)
-                  ? nextTab
-                  : prev.bottomTab,
               }))
 
               if (isTerminalExecutionStatus(latest.status)) {
@@ -1704,7 +1696,6 @@ export function WorkspaceEditorPage() {
               clearExecutionPolling(targetKey)
               updateFileExecutionState(targetKey, (prev) => ({
                 ...prev,
-                bottomTab: 'problems',
                 errorMessage:
                   err instanceof Error
                     ? err.message
@@ -1722,7 +1713,6 @@ export function WorkspaceEditorPage() {
       terminalRef.current?.writePrompt()
       updateFileExecutionState(targetKey, (prev) => ({
         ...prev,
-        bottomTab: 'problems',
         errorMessage: msg,
       }))
     } finally {
@@ -1739,7 +1729,6 @@ export function WorkspaceEditorPage() {
       setExecutionPanelOpen(true)
       updateFileExecutionState(targetFileId, (prev) => ({
         ...prev,
-        bottomTab: 'problems',
         errorMessage: 'Select a verified executable language before running.',
       }))
       return
@@ -1750,7 +1739,6 @@ export function WorkspaceEditorPage() {
       setExecutionPanelOpen(true)
       updateFileExecutionState(targetFileId, (prev) => ({
         ...prev,
-        bottomTab: 'problems',
         errorMessage: 'Document is empty. Enter code before running.',
       }))
       return
@@ -2297,7 +2285,6 @@ export function WorkspaceEditorPage() {
     } catch (err) {
       updateFileExecutionState(targetFileId, (prev) => ({
         ...prev,
-        bottomTab: 'problems',
         errorMessage:
           err instanceof Error ? err.message : 'Failed to cancel execution.',
       }))
@@ -2965,12 +2952,9 @@ export function WorkspaceEditorPage() {
             <IdeBottomPanel
               fileName={activeTab?.name ?? 'workspace'}
               hasActiveFile={Boolean(activeTab)}
-              activeTab={activeExecutionState.bottomTab}
+              activeTab={activeBottomTab}
               onSelectTab={(tab) => {
-                updateFileExecutionState(activeExecKey, (prev) => ({
-                  ...prev,
-                  bottomTab: tab,
-                }))
+                setActiveBottomTab(tab)
                 if (tab === 'history') {
                   if (activeFileId) {
                     void loadRevisionHistory(activeFileId, 0, false)

@@ -285,10 +285,7 @@ export function IdeBottomPanel({
             type="button"
             role="tab"
             aria-selected={activeTab === 'history'}
-            onClick={() => {
-              onSelectTab('history')
-              onRefreshHistory()
-            }}
+            onClick={() => onSelectTab('history')}
             className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide transition-colors ${
               activeTab === 'history'
                 ? 'border-b-2 border-accent bg-surface-elevated text-ink'
@@ -486,7 +483,7 @@ export function IdeBottomPanel({
               rows={2}
               value={stdinValue}
               onChange={(e) => onChangeStdin(e.target.value)}
-              placeholder="Enter all required input lines before clicking Run (one line per prompt, e.g. Sandeep then Enter then 21)..."
+              placeholder="Enter all required input lines before clicking Run (one line per prompt)..."
               className="min-h-[2.25rem] max-h-24 min-w-0 flex-1 resize-y rounded border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
             />
             {capabilities && !capabilities.interactiveStdinSupported && (
@@ -500,6 +497,8 @@ export function IdeBottomPanel({
               terminalRef={terminalRef}
               fontSize={terminalPrefs.fontSize}
               autoScroll={autoScroll}
+              onAutoScrollChange={setAutoScroll}
+              isVisible={activeTab === 'terminal'}
               isProcessRunning={isActiveRun}
               interactiveStdinSupported={Boolean(capabilities?.interactiveStdinSupported)}
               promptLabel={terminalPromptLabel}

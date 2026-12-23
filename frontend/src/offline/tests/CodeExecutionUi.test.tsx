@@ -613,25 +613,49 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     ).match(/Sum = 30/g)
     expect(stdoutOccurrences).toHaveLength(1)
 
-    // 2. Switching to notes.py isolates per-file execution & stdin state
+    // 2. Switching to notes.py isolates per-file execution & stdin state AND preserves selected bottom panel
+    await user.click(screen.getByRole('tab', { name: /Output/i }))
+    expect(await screen.findByTestId('bottom-panel-output')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'notes.py' }))
     await waitFor(() => expect((screen.getByLabelText('Execution language') as HTMLSelectElement).value).toBe('python'))
+    // Must stay on Output tab when switching files!
+    expect(screen.getByTestId('bottom-panel-output')).toBeInTheDocument()
     expect(screen.queryByText('Completed')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: /Terminal/i }))
     expect((screen.getByTestId('execution-stdin-input') as HTMLTextAreaElement).value).toBe('')
 
-    // Switch back to Main.java & test compilation error -> Problems tab
+    // Switch back to Main.java -> running code while on Output/History must NOT redirect to Terminal!
     await user.click(screen.getByRole('button', { name: 'Main.java' }))
+    await user.click(screen.getByRole('tab', { name: /Output/i }))
     scenario = 'compile_error'
     await user.click(screen.getByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(screen.getByTestId('execution-status-badge')).toHaveTextContent('Compilation Error'))
+    // Stayed on Output tab without forcing redirect to Problems or Terminal
+    expect(screen.getByTestId('bottom-panel-output')).toBeInTheDocument()
+    // Clicking Problems opens Problems panel cleanly and shows the compile diagnostic
+    await user.click(screen.getByRole('tab', { name: /Problems/i }))
     expect(await screen.findByTestId('execution-compile-output')).toHaveTextContent("error: ';' expected")
-    expect(screen.getByText('Compilation Error')).toBeInTheDocument()
 
-    // 3. Runtime error -> Output tab shows stderr details
+    // Running code while on Problems stays on Problems; running while on History stays on History
+    await user.click(screen.getByRole('tab', { name: /History/i }))
+    expect(await screen.findByTestId('bottom-panel-history')).toBeInTheDocument()
     scenario = 'runtime_error'
     await user.click(screen.getByRole('button', { name: 'Run' }))
-    expect(await screen.findByText('Runtime Error')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('execution-status-badge')).toHaveTextContent('Runtime Error'))
+    expect(screen.getByTestId('bottom-panel-history')).toBeInTheDocument()
+
     await user.click(screen.getByRole('tab', { name: /Output/i }))
     expect(await screen.findByTestId('execution-stderr')).toHaveTextContent('ArithmeticException')
+
+    // Verify all 4 panels switch cleanly in arbitrary order without redirecting back to Terminal
+    for (const tabRegex of [/Problems/i, /History/i, /Output/i, /Terminal/i, /History/i, /Problems/i]) {
+      await user.click(screen.getByRole('tab', { name: tabRegex }))
+      const expectedAttr = tabRegex.source.toLowerCase()
+      expect(screen.getByRole('tab', { name: tabRegex })).toHaveAttribute('aria-selected', 'true')
+      if (expectedAttr !== 'terminal') {
+        expect(await screen.findByTestId(`bottom-panel-${expectedAttr}`)).toBeInTheDocument()
+      }
+    }
 
     // 4. Timeout
     await user.click(screen.getByRole('tab', { name: /Terminal/i }))

@@ -245,7 +245,7 @@ class CodeExecutionUnitAndSecurityTest {
 
 			// Verbatim multiline & whitespace stdin preservation
 			scenario.set("success");
-			String verbatimStdin = "  Sandeep Kumar  \n21\nline with $special & trailing newline\n";
+			String verbatimStdin = "  User One  \n42\nline with $special & trailing newline\n";
 			provider.execute(new ProviderExecutionRequest(
 					"exec-stdin-verbatim",
 					ExecutionLanguage.PYTHON,

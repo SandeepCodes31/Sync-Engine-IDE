@@ -415,8 +415,8 @@ class CodeExecutionIntegrationTest {
 					null);
 		});
 
-		String aliceStdin = "  Sandeep Kumar\n21\n";
-		String bobStdin = "Alex\n99\n";
+		String aliceStdin = "  Alice Example\n42\n";
+		String bobStdin = "Bob Example\n99\n";
 
 		MvcResult aliceSubmit = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
