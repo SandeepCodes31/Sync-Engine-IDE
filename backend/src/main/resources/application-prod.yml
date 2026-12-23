@@ -34,12 +34,17 @@ app:
   redis:
     enabled: ${REDIS_ENABLED:true}
   execution:
-    enabled: ${EXECUTION_ENABLED:false}
-    mode: ${EXECUTION_MODE:remote}
-    remote-url: ${EXECUTION_REMOTE_URL:}
-    remote-auth-token: ${EXECUTION_REMOTE_AUTH_TOKEN:}
-    dev-diagnostics: false
-    temp-base-dir: ${EXECUTION_TEMP_DIR:/tmp/sync-engine-exec}
+    enabled: ${EXECUTION_ENABLED:true}
+    online-compiler:
+      enabled: ${ONLINE_COMPILER_ENABLED:true}
+      base-url: ${ONLINE_COMPILER_BASE_URL:https://api.onlinecompiler.io}
+      api-key: ${ONLINE_COMPILER_API_KEY:}
+      connect-timeout-ms: ${ONLINE_COMPILER_CONNECT_TIMEOUT:5000}
+      response-timeout-ms: ${ONLINE_COMPILER_RESPONSE_TIMEOUT:35000}
+      time-limit-seconds: ${ONLINE_COMPILER_TIME_LIMIT_SECONDS:10}
+      memory-limit-mb: ${ONLINE_COMPILER_MEMORY_LIMIT_MB:512}
+      max-request-size-bytes: ${ONLINE_COMPILER_MAX_REQUEST_SIZE:131072}
+      rate-limit-per-minute: ${ONLINE_COMPILER_RATE_LIMIT:50}
 
 management:
   endpoint:

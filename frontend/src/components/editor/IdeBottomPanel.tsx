@@ -61,7 +61,8 @@ interface IdeBottomPanelProps {
   canRestoreRevision: boolean
   capabilities: ExecutionCapabilities | null
   isLoadingCapabilities: boolean
-  onRefreshCapabilities: () => void
+  stdinValue: string
+  onChangeStdin: (next: string) => void
   onRefreshHistory: () => void
   onInspectRevision: (revision: RevisionSummary) => void
   onRestoreRevision: (revision: RevisionSummary) => void
@@ -142,7 +143,8 @@ export function IdeBottomPanel({
   canRestoreRevision,
   capabilities,
   isLoadingCapabilities,
-  onRefreshCapabilities,
+  stdinValue,
+  onChangeStdin,
   onRefreshHistory,
   onInspectRevision,
   onRestoreRevision,
@@ -302,7 +304,7 @@ export function IdeBottomPanel({
           {!result && (capabilities || isLoadingCapabilities) && (
             <span
               role="status"
-              data-testid="sandbox-readiness-badge"
+              data-testid="execution-status-badge"
               className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${
                 capabilities?.sandboxAvailable
                   ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
@@ -323,6 +325,7 @@ export function IdeBottomPanel({
             <span
               role="status"
               aria-live="polite"
+              data-testid="execution-status-badge"
               className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium ${getStatusBadgeClasses(
                 status,
               )}`}
@@ -449,38 +452,43 @@ export function IdeBottomPanel({
         </div>
       </div>
 
-      {capabilities && !capabilities.sandboxAvailable && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-200"
-        >
-          <span>{capabilities.sandboxMessage}</span>
-          <button
-            type="button"
-            disabled={isLoadingCapabilities}
-            onClick={onRefreshCapabilities}
-            className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-canvas/50 px-2 py-0.5 text-[11px] text-amber-100 hover:bg-amber-500/20 disabled:opacity-50"
-          >
-            <RefreshCw
-              className={`h-3 w-3 ${isLoadingCapabilities ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            Recheck sandbox
-          </button>
-        </div>
-      )}
-
       <div className="min-h-0 flex-1 overflow-hidden bg-canvas">
-        <div className={activeTab === 'terminal' ? 'h-full' : 'hidden'}>
-          <IntegratedTerminal
-            terminalRef={terminalRef}
-            fontSize={terminalPrefs.fontSize}
-            autoScroll={autoScroll}
-            isProcessRunning={isActiveRun}
-            promptLabel={terminalPromptLabel}
-            onSendStdinLine={onSendStdin}
-            onInterruptProcess={onCancel}
-          />
+        <div className={activeTab === 'terminal' ? 'flex h-full min-h-0 flex-col' : 'hidden'}>
+          <div className="flex items-start gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5">
+            <label
+              htmlFor="execution-stdin-input"
+              className="mt-1 shrink-0 font-mono text-[10px] font-semibold uppercase tracking-wide text-ink-muted"
+            >
+              Input (stdin)
+            </label>
+            <textarea
+              id="execution-stdin-input"
+              data-testid="execution-stdin-input"
+              aria-label="Program standard input (stdin)"
+              rows={2}
+              value={stdinValue}
+              onChange={(e) => onChangeStdin(e.target.value)}
+              placeholder="Enter program standard input (e.g. 10 then Enter then 20) before clicking Run..."
+              className="min-h-[2.25rem] max-h-24 min-w-0 flex-1 resize-y rounded border border-border bg-canvas px-2 py-1 font-mono text-[11px] text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none"
+            />
+            {capabilities && !capabilities.interactiveStdinSupported && (
+              <span className="mt-1 hidden shrink-0 text-[10px] text-ink-subtle sm:inline">
+                Sent on Run (non-interactive)
+              </span>
+            )}
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            <IntegratedTerminal
+              terminalRef={terminalRef}
+              fontSize={terminalPrefs.fontSize}
+              autoScroll={autoScroll}
+              isProcessRunning={isActiveRun}
+              interactiveStdinSupported={Boolean(capabilities?.interactiveStdinSupported)}
+              promptLabel={terminalPromptLabel}
+              onSendStdinLine={onSendStdin}
+              onInterruptProcess={onCancel}
+            />
+          </div>
         </div>
 
         {activeTab === 'problems' && (

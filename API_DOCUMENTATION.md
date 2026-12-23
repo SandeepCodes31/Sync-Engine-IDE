@@ -95,15 +95,15 @@ Validation/domain errors return `ErrorResponse` (`timestamp`, `status`, `error`,
 
 ---
 
-## 7. Sandboxed Code Execution (`/api/v1/executions`)
+## 7. Remote Code Execution (`/api/v1/executions`)
 
 | Method | Path | Body / Params | Description |
 |---|---|---|---|
-| `GET` | `/capabilities` | `?refresh=false` | `200 OK`: `ExecutionCapabilitiesResponse` (verified languages, container limits, live probe status) |
-| `POST` | `/` | `{ workspaceId, fileId?, fileName?, language, sourceCode, stdin? }` | `202 Accepted`: Queues sandbox job (`ExecutionResponse`). Errors: `400`, `403`, `429`, `503` |
-| `GET` | `/{executionId}` | — | `200 OK`: Owner-only full `ExecutionResponse` (`stdout`, `stderr`, `compileOutput`, `exitCode`, `executionTimeMs`, `timedOut`, `outputLimitExceeded`) |
+| `GET` | `/capabilities` | `?refresh=false` | `200 OK`: `ExecutionCapabilitiesResponse` (verified OnlineCompiler.io languages, provider limits, `interactiveStdinSupported=false`) |
+| `POST` | `/` | `{ workspaceId, fileId?, fileName?, language, sourceCode, stdin? }` | `202 Accepted`: Queues execution job (`ExecutionResponse`) via `ExecutionProvider`. Errors: `400`, `403`, `429`, `503` |
+| `GET` | `/{executionId}` | — | `200 OK`: Owner-only full `ExecutionResponse` (`stdout`, `stderr`, `compileOutput`, `exitCode`, `executionTimeMs`, `timedOut`, `outputTruncated`) |
 | `GET` | `/{executionId}/status` | — | `200 OK`: Lightweight `ExecutionStatusResponse` |
-| `POST` | `/{executionId}/cancel` | — | `200 OK`: Owner-only cancellation & container termination |
+| `POST` | `/{executionId}/cancel` | — | `200 OK`: Owner-only cancellation of active execution job |
 
 ---
 

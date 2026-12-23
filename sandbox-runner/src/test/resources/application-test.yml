@@ -1,5 +1,0 @@
-sandbox:
-  runner:
-    auth-token: test-sandbox-runner-shared-secret-2026
-    docker-binary: docker
-    work-base-dir: ${java.io.tmpdir}/sync-sandbox-runner-test

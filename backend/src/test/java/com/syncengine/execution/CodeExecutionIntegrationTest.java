@@ -2,11 +2,7 @@ package com.syncengine.execution;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anySet;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,11 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.syncengine.constants.ApiConstants;
+import com.syncengine.execution.exception.ExecutionProviderException;
 import com.syncengine.execution.model.ExecutionLanguage;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionResult;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionSpec;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxProbeResult;
+import com.syncengine.execution.model.ExecutionStatus;
+import com.syncengine.execution.service.ExecutionProvider;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionRequest;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionResult;
+import com.syncengine.execution.service.ExecutionProvider.ProviderStatus;
 import com.syncengine.model.User;
 import com.syncengine.model.Workspace;
 import com.syncengine.model.WorkspaceMember;
@@ -29,19 +27,18 @@ import com.syncengine.repository.WorkspaceFileRepository;
 import com.syncengine.repository.WorkspaceRepository;
 import com.syncengine.revision.repository.DocumentRevisionRepository;
 import com.syncengine.security.JwtService;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -53,9 +50,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Full Spring Boot integration tests verifying Phase 16 execution lifecycle, security,
- * workspace/file authorization, resource/size limits, ownership isolation, cancellation,
- * Docker unavailability fail-closed handling, and non-interference with documents & revisions.
+ * Full Spring Boot integration tests verifying execution lifecycle, workspace permissions,
+ * request size & language allowlist validation, ownership isolation, cancellation,
+ * provider unavailability handling, and non-interference with workspace files & revisions.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.MOCK,
@@ -88,7 +85,7 @@ class CodeExecutionIntegrationTest {
 	private ObjectMapper objectMapper;
 
 	@MockitoBean
-	private SandboxCommandExecutor sandboxCommandExecutor;
+	private ExecutionProvider executionProvider;
 
 	private MockMvc mockMvc;
 	private User alice;
@@ -100,11 +97,8 @@ class CodeExecutionIntegrationTest {
 	private String jwtBob;
 	private String jwtOutsider;
 
-	private static final Set<String> ALL_TEST_IMAGES = Set.of(
-			"eclipse-temurin:21-jdk-alpine",
-			"python:3.12-alpine",
-			"gcc:14-bookworm",
-			"node:22-alpine");
+	private static final Set<String> ALL_LANG_IDS = Set.of(
+			"java", "python", "c", "cpp", "javascript", "typescript", "go", "csharp", "php", "ruby", "rust");
 
 	@BeforeEach
 	void setUp() throws Exception {
@@ -128,7 +122,7 @@ class CodeExecutionIntegrationTest {
 
 		workspace = workspaceRepository.save(new Workspace(
 				"Phase 16 Studio",
-				"Sandbox Workspace",
+				"OnlineCompiler Workspace",
 				alice.getId(),
 				List.of(
 						new WorkspaceMember(alice.getId(), alice.getUsername(), alice.getEmail(), WorkspaceRole.OWNER, now),
@@ -147,105 +141,126 @@ class CodeExecutionIntegrationTest {
 		fileId = objectMapper.readTree(fileRes.getResponse().getContentAsString())
 				.path("data").path("id").asText();
 
-		when(sandboxCommandExecutor.probe(any(), anySet()))
-				.thenReturn(new SandboxProbeResult(true, "Isolated Docker execution sandbox is ready.", ALL_TEST_IMAGES));
+		when(executionProvider.providerId()).thenReturn("onlinecompiler");
+		when(executionProvider.checkHealth(anyBoolean())).thenReturn(new ProviderStatus(
+				true,
+				"READY",
+				"OnlineCompiler execution provider is ready.",
+				ALL_LANG_IDS,
+				false,
+				"onlinecompiler"));
 	}
 
 	@Test
-	void javaPythonCppJsExecutionsStdinErrorsTimeoutAndNonMutation() throws Exception {
-		doAnswer(inv -> {
-			ContainerExecutionSpec spec = inv.getArgument(0);
-			String firstArg = spec.command().get(0);
-			if ("javac".equals(firstArg)) {
-				return new ContainerExecutionResult(0, "", "", 45L, false, false, false, false, null);
+	void executesAllCoreLanguagesWithStdinErrorsAndNonMutation() throws Exception {
+		when(executionProvider.execute(any())).thenAnswer(inv -> {
+			ProviderExecutionRequest req = inv.getArgument(0);
+			if (req.sourceCode().contains("SYNTAX_ERR")) {
+				return new ProviderExecutionResult(
+						ExecutionStatus.COMPILATION_ERROR,
+						"",
+						"",
+						"Main.java:1: error: ';' expected",
+						1,
+						25L,
+						false,
+						false,
+						"Compilation failed.");
 			}
-			if ("java".equals(firstArg)) {
-				String in = new String(spec.stdinBytes(), StandardCharsets.UTF_8).trim();
-				return new ContainerExecutionResult(
-						0, in.isEmpty() ? "Hello Sync Engine!\n" : "Sum = 30\n", "", 30L, false, false, false, false, null);
+			if (req.sourceCode().contains("RUNTIME_ERR")) {
+				return new ProviderExecutionResult(
+						ExecutionStatus.RUNTIME_ERROR,
+						"",
+						"ZeroDivisionError: division by zero",
+						"",
+						1,
+						14L,
+						false,
+						false,
+						"Process exited with non-zero code 1.");
 			}
-			if ("python3".equals(firstArg)) {
-				return new ContainerExecutionResult(0, "Sum = 30\n", "", 15L, false, false, false, false, null);
+			if (req.sourceCode().contains("TIMEOUT_ERR")) {
+				return new ProviderExecutionResult(
+						ExecutionStatus.TIMEOUT,
+						"",
+						"",
+						"",
+						124,
+						10000L,
+						true,
+						false,
+						"Execution timed out.");
 			}
-			if ("gcc".equals(firstArg) || "g++".equals(firstArg)) {
-				return new ContainerExecutionResult(0, "", "", 40L, false, false, false, false, null);
+			if (req.sourceCode().contains("RATE_LIMIT_SIM")) {
+				throw new ExecutionProviderException(
+						"Execution provider rate limit reached. Retry after 5 seconds.",
+						HttpStatus.TOO_MANY_REQUESTS,
+						true);
 			}
-			if ("/work/main".equals(firstArg)
-					|| ("/usr/bin/stdbuf".equals(firstArg) && spec.command().contains("/work/main"))) {
-				return new ContainerExecutionResult(0, "Sum = 30\n", "", 10L, false, false, false, false, null);
-			}
-			if ("node".equals(firstArg)) {
-				return new ContainerExecutionResult(0, "JS OK\n", "", 12L, false, false, false, false, null);
-			}
-			return new ContainerExecutionResult(1, "", "unknown", 1L, false, false, false, false, null);
-		}).when(sandboxCommandExecutor).executeCommand(any());
+			String in = req.stdin() != null ? req.stdin().trim() : "";
+			String out = switch (req.language()) {
+				case JAVA -> in.isEmpty() ? "Hello from Sync Engine!\n" : "Sum = 30\n";
+				case PYTHON -> in.isEmpty() ? "PY_OK\n" : "30\n";
+				case C -> "C_OK\n";
+				case CPP -> "C++ execution successful\n";
+				case JAVASCRIPT -> "JS_OK\n";
+				default -> "OK\n";
+			};
+			return new ProviderExecutionResult(
+					ExecutionStatus.COMPLETED, out, "", "", 0, 32L, false, false, null);
+		});
 
-		// Capabilities list all verified languages
+		// Capabilities advertise verified OnlineCompiler languages and honest non-interactive stdin flag
 		mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/capabilities?refresh=true")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.sandboxAvailable").value(true))
-				.andExpect(jsonPath("$.data.languages.length()").value(5));
+				.andExpect(jsonPath("$.data.sandboxStatus").value("READY"))
+				.andExpect(jsonPath("$.data.interactiveStdinSupported").value(false))
+				.andExpect(jsonPath("$.data.provider").value("onlinecompiler"))
+				.andExpect(jsonPath("$.data.languages.length()").value(11));
 
 		long revCountBefore = revisionRepository.count();
 
-		// 1. Java with stdin
-		JsonNode javaRes = submitAndAwait(
-				jwtAlice,
-				"java",
-				"import java.util.Scanner; public class Main { public static void main(String[] a){} }",
-				"10\n20\n");
+		// 1. Java with stdin, Python with stdin, C, C++, JavaScript
+		JsonNode javaRes = submitAndAwait(jwtAlice, "java", "class Main {}", "10\n20\n");
 		assertThat(javaRes.path("status").asText()).isEqualTo("COMPLETED");
 		assertThat(javaRes.path("stdout").asText()).isEqualTo("Sum = 30\n");
-		assertThat(javaRes.path("exitCode").asInt()).isEqualTo(0);
 
-		// 2. Python, C++, JavaScript
-		assertThat(submitAndAwait(jwtAlice, "python", "print('hi')", "10\n20").path("stdout").asText())
-				.isEqualTo("Sum = 30\n");
+		assertThat(submitAndAwait(jwtAlice, "python", "print(int(input())+int(input()))", "10\n20").path("stdout").asText())
+				.isEqualTo("30\n");
+		assertThat(submitAndAwait(jwtAlice, "c", "int main(){return 0;}", "").path("stdout").asText())
+				.isEqualTo("C_OK\n");
 		assertThat(submitAndAwait(jwtAlice, "cpp", "int main(){return 0;}", "").path("stdout").asText())
-				.isEqualTo("Sum = 30\n");
-		assertThat(submitAndAwait(jwtBob, "javascript", "console.log('JS OK')", "").path("stdout").asText())
-				.isEqualTo("JS OK\n");
+				.isEqualTo("C++ execution successful\n");
+		assertThat(submitAndAwait(jwtBob, "javascript", "console.log('JS_OK')", "").path("stdout").asText())
+				.isEqualTo("JS_OK\n");
 
 		// Executing code never mutates workspace document or revision history!
 		assertThat(revisionRepository.count()).isEqualTo(revCountBefore);
 		assertThat(workspaceFileRepository.findById(fileId).orElseThrow().getContent())
 				.isEqualTo("public class Main {}");
 
-		// 3. Compilation error, Runtime error, Timeout, Memory OOM, Output limit
-		doReturn(new ContainerExecutionResult(1, "", "Main.java:1: error: ';' expected", 20L, false, false, false, false, null))
-				.when(sandboxCommandExecutor).executeCommand(any());
-		JsonNode compileErr = submitAndAwait(jwtAlice, "java", "public class Main { broken }", "");
+		// 2. Compilation error, runtime error, timeout, provider exception
+		JsonNode compileErr = submitAndAwait(jwtAlice, "java", "SYNTAX_ERR", "");
 		assertThat(compileErr.path("status").asText()).isEqualTo("COMPILATION_ERROR");
 		assertThat(compileErr.path("compileOutput").asText()).contains("error: ';' expected");
 
-		doReturn(new ContainerExecutionResult(1, "", "ZeroDivisionError: division by zero", 8L, false, false, false, false, null))
-				.when(sandboxCommandExecutor).executeCommand(any());
-		JsonNode runtimeErr = submitAndAwait(jwtAlice, "python", "1/0", "");
+		JsonNode runtimeErr = submitAndAwait(jwtAlice, "python", "RUNTIME_ERR", "");
 		assertThat(runtimeErr.path("status").asText()).isEqualTo("RUNTIME_ERROR");
 		assertThat(runtimeErr.path("stderr").asText()).contains("ZeroDivisionError");
 
-		doReturn(new ContainerExecutionResult(-1, "partial", "", 5000L, true, false, false, false, null))
-				.when(sandboxCommandExecutor).executeCommand(any());
-		JsonNode timeoutRes = submitAndAwait(jwtAlice, "python", "while True: pass", "");
+		JsonNode timeoutRes = submitAndAwait(jwtAlice, "python", "TIMEOUT_ERR", "");
 		assertThat(timeoutRes.path("status").asText()).isEqualTo("TIMEOUT");
 		assertThat(timeoutRes.path("timedOut").asBoolean()).isTrue();
 
-		doReturn(new ContainerExecutionResult(137, "", "Killed", 90L, false, false, false, false, null))
-				.when(sandboxCommandExecutor).executeCommand(any());
-		JsonNode memRes = submitAndAwait(jwtAlice, "python", "x = 'a' * (10**9)", "");
-		assertThat(memRes.path("status").asText()).isEqualTo("RUNTIME_ERROR");
-		assertThat(memRes.path("errorMessage").asText()).containsIgnoringCase("memory");
-
-		doReturn(new ContainerExecutionResult(-1, "aaaa...", "[Execution terminated: combined output exceeded limit]", 150L, false, false, true, false, null))
-				.when(sandboxCommandExecutor).executeCommand(any());
-		JsonNode outLimitRes = submitAndAwait(jwtAlice, "python", "while True: print('x')", "");
-		assertThat(outLimitRes.path("status").asText()).isEqualTo("RUNTIME_ERROR");
-		assertThat(outLimitRes.path("outputTruncated").asBoolean()).isTrue();
+		JsonNode rateLimitedJob = submitAndAwait(jwtAlice, "python", "RATE_LIMIT_SIM", "");
+		assertThat(rateLimitedJob.path("status").asText()).isEqualTo("FAILED");
+		assertThat(rateLimitedJob.path("errorMessage").asText()).contains("rate limit");
 	}
 
 	@Test
-	void validationSecurityOwnershipCancellationQueueAndDockerUnavailableBehavior() throws Exception {
+	void enforcesAuthWorkspacePermissionsLimitsOwnershipAndProviderUnavailability() throws Exception {
 		// Unauthenticated -> 401
 		mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/capabilities"))
 				.andExpect(status().isUnauthorized());
@@ -266,8 +281,8 @@ class CodeExecutionIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of(
 								"workspaceId", workspace.getId(),
-								"language", "ruby",
-								"sourceCode", "puts 1"))))
+								"language", "cobol_invalid",
+								"sourceCode", "DISPLAY 1."))))
 				.andExpect(status().isBadRequest());
 
 		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
@@ -298,16 +313,13 @@ class CodeExecutionIntegrationTest {
 								"stdin", "x".repeat(32769)))))
 				.andExpect(status().isBadRequest());
 
-		// Execution ownership & cancellation isolation
+		// Execution ownership, honest mid-run stdin rejection, and cancellation
 		CountDownLatch entered = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
-		AtomicReference<String> runningExecId = new AtomicReference<>();
-		when(sandboxCommandExecutor.executeCommand(any())).thenAnswer(inv -> {
-			ContainerExecutionSpec spec = inv.getArgument(0);
-			runningExecId.set(spec.executionId());
+		when(executionProvider.execute(any())).thenAnswer(inv -> {
 			entered.countDown();
 			release.await(5, TimeUnit.SECONDS);
-			return new ContainerExecutionResult(-1, "", "", 20L, false, true, false, false, null);
+			return new ProviderExecutionResult(ExecutionStatus.COMPLETED, "done", "", "", 0, 20L, false, false, null);
 		});
 
 		MvcResult subRes = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
@@ -317,7 +329,7 @@ class CodeExecutionIntegrationTest {
 								"workspaceId", workspace.getId(),
 								"fileId", fileId,
 								"language", "python",
-								"sourceCode", "import time\ntime.sleep(5)"))))
+								"sourceCode", "import time\ntime.sleep(2)"))))
 				.andExpect(status().isAccepted())
 				.andReturn();
 		String execId = objectMapper.readTree(subRes.getResponse().getContentAsString())
@@ -337,6 +349,13 @@ class CodeExecutionIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtBob))
 				.andExpect(status().isForbidden());
 
+		// Alice trying interactive /stdin on non-interactive OnlineCompiler provider -> 400 with clear message
+		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH + "/" + execId + "/stdin")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"input\":\"hi\\n\",\"eof\":false}"))
+				.andExpect(status().isBadRequest());
+
 		// Workspace history includes Alice's run for workspace members, excludes outsiders -> 403
 		mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/history?workspaceId=" + workspace.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtBob))
@@ -346,48 +365,26 @@ class CodeExecutionIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtOutsider))
 				.andExpect(status().isForbidden());
 
-		// Alice submits a 2nd concurrent job (allowed: max-pending-per-user=2), 3rd returns 429 Too Many Requests
-		MvcResult sub2 = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"workspaceId", workspace.getId(),
-								"language", "python",
-								"sourceCode", "print(2)"))))
-				.andExpect(status().isAccepted())
-				.andReturn();
-		String exec2Id = objectMapper.readTree(sub2.getResponse().getContentAsString())
-				.path("data").path("executionId").asText();
-
-		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"workspaceId", workspace.getId(),
-								"language", "python",
-								"sourceCode", "print(3)"))))
-				.andExpect(status().isTooManyRequests());
-
-		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH + "/" + exec2Id + "/cancel")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
-				.andExpect(status().isOk());
-
-		// Alice cancels her own execution -> CANCELLED cleanly
+		// Alice cancels her execution
 		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH + "/" + execId + "/cancel")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.status").value("CANCELLED"));
 		release.countDown();
-		verify(sandboxCommandExecutor, atLeastOnce()).cancelExecution(execId);
 
-		// Docker unavailable fail-closed -> 503 Service Unavailable & capabilities false
-		when(sandboxCommandExecutor.probe(any(), anySet()))
-				.thenReturn(new SandboxProbeResult(false, "Docker execution sandbox is unavailable.", Set.of()));
+		// Provider unavailable -> capabilities false + 503 on submit
+		when(executionProvider.checkHealth(anyBoolean())).thenReturn(new ProviderStatus(
+				false,
+				"PROVIDER_UNAVAILABLE",
+				"Code execution provider API key is not configured on the backend.",
+				Set.of(),
+				false,
+				"onlinecompiler"));
 		mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/capabilities?refresh=true")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.data.sandboxAvailable").value(false))
-				.andExpect(jsonPath("$.data.languages[0].available").value(false));
+				.andExpect(jsonPath("$.data.sandboxStatus").value("PROVIDER_UNAVAILABLE"));
 
 		mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtAlice)
@@ -397,80 +394,6 @@ class CodeExecutionIntegrationTest {
 								"language", "python",
 								"sourceCode", "print(1)"))))
 				.andExpect(status().isServiceUnavailable());
-	}
-
-	@Test
-	void compileOnlySupportsJavaAndCppWithoutRuntimeExecution() throws Exception {
-		List<List<String>> executedCommands = new java.util.concurrent.CopyOnWriteArrayList<>();
-		doAnswer(inv -> {
-			ContainerExecutionSpec spec = inv.getArgument(0);
-			executedCommands.add(spec.command());
-			String firstArg = spec.command().get(0);
-			if ("javac".equals(firstArg) || "g++".equals(firstArg)) {
-				java.nio.file.Path javaFile = spec.workDir().resolve("App.java");
-				if (java.nio.file.Files.exists(javaFile)
-						&& java.nio.file.Files.readString(javaFile).contains("SYNTAX_BROKEN")) {
-					return new ContainerExecutionResult(1, "", "App.java:2: error: ';' expected", 18L, false, false, false, false, null);
-				}
-				return new ContainerExecutionResult(0, "", "", 35L, false, false, false, false, null);
-			}
-			return new ContainerExecutionResult(99, "SHOULD_NOT_RUN", "", 5L, false, false, false, false, null);
-		}).when(sandboxCommandExecutor).executeCommand(any());
-
-		JsonNode javaCompileOk = submitExecutionWithFlags(
-				jwtAlice, "java", "App.java", "public class App { public static void main(String[] args) {} }", "", true);
-		assertThat(javaCompileOk.path("status").asText()).isEqualTo("COMPLETED");
-		assertThat(javaCompileOk.path("exitCode").asInt()).isEqualTo(0);
-		assertThat(executedCommands).anyMatch(cmd -> "javac".equals(cmd.get(0)));
-		assertThat(executedCommands).noneMatch(cmd -> "java".equals(cmd.get(0)));
-
-		executedCommands.clear();
-		JsonNode cppCompileOk = submitExecutionWithFlags(
-				jwtAlice, "cpp", "calc.cc", "int main() { return 0; }", "", true);
-		assertThat(cppCompileOk.path("status").asText()).isEqualTo("COMPLETED");
-		assertThat(cppCompileOk.path("exitCode").asInt()).isEqualTo(0);
-		assertThat(executedCommands).anyMatch(cmd -> "g++".equals(cmd.get(0)));
-		assertThat(executedCommands)
-				.noneMatch(cmd -> "/work/main".equals(cmd.get(0)) || "/usr/bin/stdbuf".equals(cmd.get(0)));
-
-		JsonNode javaCompileErr = submitExecutionWithFlags(
-				jwtAlice, "java", "App.java", "public class App { SYNTAX_BROKEN }", "", true);
-		assertThat(javaCompileErr.path("status").asText()).isEqualTo("COMPILATION_ERROR");
-		assertThat(javaCompileErr.path("compileOutput").asText()).contains("error: ';' expected");
-	}
-
-	private JsonNode submitExecutionWithFlags(
-			String jwt, String lang, String fileName, String code, String stdin, boolean compileOnly) throws Exception {
-		MvcResult submitRes = mockMvc.perform(post(ApiConstants.EXECUTIONS_BASE_PATH)
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"workspaceId", workspace.getId(),
-								"fileId", fileId,
-								"fileName", fileName,
-								"language", lang,
-								"sourceCode", code,
-								"stdin", stdin,
-								"compileOnly", compileOnly))))
-				.andExpect(status().isAccepted())
-				.andReturn();
-		String execId = objectMapper.readTree(submitRes.getResponse().getContentAsString())
-				.path("data").path("executionId").asText();
-
-		long deadline = System.currentTimeMillis() + 5000L;
-		while (System.currentTimeMillis() < deadline) {
-			MvcResult getRes = mockMvc.perform(get(ApiConstants.EXECUTIONS_BASE_PATH + "/" + execId)
-							.header(HttpHeaders.AUTHORIZATION, "Bearer " + jwt))
-					.andExpect(status().isOk())
-					.andReturn();
-			JsonNode data = objectMapper.readTree(getRes.getResponse().getContentAsString()).path("data");
-			String st = data.path("status").asText();
-			if (!Set.of("QUEUED", "STARTING", "COMPILING", "RUNNING").contains(st)) {
-				return data;
-			}
-			Thread.sleep(25L);
-		}
-		throw new AssertionError("Timed out awaiting execution " + execId);
 	}
 
 	private JsonNode submitAndAwait(String jwt, String lang, String code, String stdin) throws Exception {

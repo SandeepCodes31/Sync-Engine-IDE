@@ -63,7 +63,7 @@ sequenceDiagram
 - **Collaborative Chat:** Independent pipeline (`chat_messages`, `chat_read_positions`) supporting cursor-based pagination, `TEXT` & `CODE_SNIPPET` messages, sender edits, soft deletion, typing indicators, unread counts, and optional Redis multi-instance fan-out.
 - **Revision History:** `DocumentRevisionService` records immutable checkpoints (`INITIAL`, `AUTOMATIC`, `MANUAL`, `RESTORATION`) into `document_revisions`, computes line-level diffs via `RevisionDiffService`, and restores past versions by emitting valid CRDT replacement operations so collaborators stay synchronized.
 
-### D. Isolated Code Execution Architecture
-1. Authorized workspace members submit code (`POST /api/v1/executions`) for verified runtimes (`java`, `python`, `cpp`, `javascript`).
-2. `DockerSandboxExecutor` probes daemon readiness (`ExecutionSandboxHealthIndicator` reads cached capabilities), scrubs host environment secrets (`MONGODB_URI`, `JWT_SECRET`, `REDIS_PASSWORD`), and spawns disposable containers with `--network none`, `--ipc none`, `--user 65534:65534`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--read-only`, `--pids-limit`, `--cpus`, `--memory`, and bounded execution/compile timeouts.
-3. Execution never runs submitted code inside the Spring Boot JVM and never mounts `docker.sock` inside user containers.
+### D. Remote Provider Code Execution Architecture
+1. Authorized workspace members submit code (`POST /api/v1/executions`) for supported runtimes (`java`, `python`, `c`, `cpp`, `javascript`, `typescript`, `go`, `csharp`, `php`, `ruby`, `rust`).
+2. `CodeExecutionService` enforces workspace permissions, source/stdin size caps, and per-user concurrency/rate limits, then delegates execution via the `ExecutionProvider` abstraction (`OnlineCompilerExecutionProvider`) to `POST https://api.onlinecompiler.io/api/run-code-sync/`.
+3. Pre-run `stdin` (`input` parameter) is sent as part of the batch execution request; mid-run interactive stdin is explicitly disabled (`interactiveStdinSupported=false`), and backend API credentials never leave the Spring Boot backend.

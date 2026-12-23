@@ -1,161 +1,287 @@
 package com.syncengine.execution;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.syncengine.execution.adapter.CExecutionAdapter;
-import com.syncengine.execution.adapter.CppExecutionAdapter;
-import com.syncengine.execution.adapter.JavaExecutionAdapter;
-import com.syncengine.execution.adapter.JavaScriptExecutionAdapter;
-import com.syncengine.execution.adapter.LanguageExecutionAdapter.PreparedExecution;
-import com.syncengine.execution.adapter.PythonExecutionAdapter;
+import com.sun.net.httpserver.HttpServer;
 import com.syncengine.execution.config.ExecutionProperties;
+import com.syncengine.execution.config.OnlineCompilerProperties;
+import com.syncengine.execution.exception.ExecutionProviderException;
 import com.syncengine.execution.model.ExecutionLanguage;
-import com.syncengine.execution.sandbox.DockerSandboxExecutor;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionSpec;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxProbeResult;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
+import com.syncengine.execution.model.ExecutionStatus;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionRequest;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionResult;
+import com.syncengine.execution.service.ExecutionProvider.ProviderStatus;
+import com.syncengine.execution.service.OnlineCompilerExecutionProvider;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.env.MockEnvironment;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Verifies hardened Docker container flags, trusted per-language adapters,
- * and fail-closed probe behavior when container infrastructure is unavailable.
+ * Unit and HTTP protocol tests for {@link OnlineCompilerExecutionProvider}, language mappings,
+ * request validation, sanitized credential handling, timeout/rate-limit responses, and no-retry safety.
  */
 class CodeExecutionUnitAndSecurityTest {
 
-	@TempDir
-	Path tempDir;
+	private static final ObjectMapper MAPPER = new ObjectMapper();
 
-	private static ExecutionProperties defaultProperties(String dockerBinary) {
-		return new ExecutionProperties(
-				true,
-				dockerBinary,
-				"",
-				4,
-				12,
-				2,
-				60,
-				20,
-				5000L,
-				10000L,
-				60000L,
-				102400,
-				32768,
-				1048576,
-				1.0,
-				32,
-				1000L,
-				"eclipse-temurin:21-jdk-alpine",
-				256,
-				"python:3.12-alpine",
-				128,
-				"gcc:14-bookworm",
-				256,
-				"node:22-alpine",
-				128);
+	private static ExecutionProperties defaultExecProps() {
+		return new ExecutionProperties(true, 4, 12, 2, 60, 20, 102400, 32768, 1048576, 1000L);
+	}
+
+	private static OnlineCompilerProperties props(
+			boolean enabled,
+			String baseUrl,
+			String apiKey,
+			long responseTimeoutMs,
+			int maxRequestBytes,
+			int rateLimitPerMinute) {
+		return new OnlineCompilerProperties(
+				enabled,
+				baseUrl,
+				apiKey,
+				2000L,
+				responseTimeoutMs,
+				10,
+				512,
+				maxRequestBytes,
+				rateLimitPerMinute);
 	}
 
 	@Test
-	void hardenedDockerCommandEnforcesAllContainerSecurityControls() {
-		DockerSandboxExecutor executor = new DockerSandboxExecutor(defaultProperties("docker"));
+	void enforcesProviderConfigHttpsInProdAndCredentialRedaction() {
+		MockEnvironment prodEnv = new MockEnvironment();
+		prodEnv.setActiveProfiles("prod");
 
-		ContainerExecutionSpec spec = new ContainerExecutionSpec(
-				"exec1234567890abcdef",
-				"sync-exec-run-exec1234",
-				"python:3.12-alpine",
-				tempDir,
-				List.of("python3", "-I", "-u", "/work/main.py"),
-				new byte[0],
-				5000L,
-				128,
-				1.0,
-				32,
-				1048576,
-				false);
+		OnlineCompilerExecutionProvider missingKey = new OnlineCompilerExecutionProvider(
+				defaultExecProps(),
+				props(true, "https://api.onlinecompiler.io", "", 5000L, 131072, 50),
+				prodEnv,
+				MAPPER,
+				Clock.systemUTC());
+		ProviderStatus missingKeyStatus = missingKey.checkHealth(true);
+		assertThat(missingKeyStatus.available()).isFalse();
+		assertThat(missingKeyStatus.state()).isEqualTo("PROVIDER_UNAVAILABLE");
+		assertThatThrownBy(() -> missingKey.execute(new ProviderExecutionRequest(
+				"exec-1", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+				.isInstanceOf(ExecutionProviderException.class)
+				.hasMessageContaining("API key");
 
-		List<String> cmd = executor.buildHardenedDockerCommand(spec);
-		assertThat(cmd).containsSequence("docker", "run", "--rm", "--name", "sync-exec-run-exec1234", "--init");
-		assertThat(cmd).containsSequence("--network", "none");
-		assertThat(cmd).containsSequence("--user", "65534:65534");
-		assertThat(cmd).contains("--cap-drop=ALL");
-		assertThat(cmd).contains("--security-opt=no-new-privileges:true");
-		assertThat(cmd).contains("--read-only");
-		assertThat(cmd).contains("--pids-limit=32");
-		assertThat(cmd).contains("--cpus=1.0");
-		assertThat(cmd).contains("--memory=128m");
-		assertThat(cmd).contains("--memory-swap=128m");
-		assertThat(cmd).containsSequence("--workdir", "/work");
-		assertThat(cmd).contains(tempDir.toAbsolutePath().normalize() + ":/work:ro");
-		assertThat(cmd).doesNotContain("--privileged");
-		assertThat(cmd.stream().anyMatch(arg -> arg.contains("docker.sock"))).isFalse();
-		assertThat(cmd.stream().anyMatch(arg -> arg.contains("MONGODB") || arg.contains("REDIS") || arg.contains("JWT")))
-				.isFalse();
+		OnlineCompilerExecutionProvider httpProd = new OnlineCompilerExecutionProvider(
+				defaultExecProps(),
+				props(true, "http://127.0.0.1:8080", "secret-key-abc", 5000L, 131072, 50),
+				prodEnv,
+				MAPPER,
+				Clock.systemUTC());
+		ProviderStatus httpProdStatus = httpProd.checkHealth(true);
+		assertThat(httpProdStatus.available()).isFalse();
+		assertThat(httpProdStatus.message()).contains("HTTPS");
+		assertThatThrownBy(() -> httpProd.execute(new ProviderExecutionRequest(
+				"exec-2", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+				.isInstanceOf(ExecutionProviderException.class)
+				.satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("secret-key-abc"));
 	}
 
 	@Test
-	void languageAdaptersPrepareSafeCommandsAndJavaPublicClassNames() throws Exception {
-		ExecutionProperties props = defaultProperties("docker");
-
-		JavaExecutionAdapter javaAdapter = new JavaExecutionAdapter();
-		Path javaDir = Files.createDirectory(tempDir.resolve("java-test"));
-		PreparedExecution javaPrep = javaAdapter.prepare(
-				javaDir,
-				"package demo.app;\npublic class CustomSolver {\n  public static void main(String[] a) {}\n}\n",
-				"WrongName.java",
-				props);
-		assertThat(javaDir.resolve("CustomSolver.java")).exists();
-		assertThat(javaPrep.compileCommand()).isPresent();
-		assertThat(javaPrep.compileCommand().get()).containsExactly(
-				"javac", "-encoding", "UTF-8", "-d", "/work", "/work/CustomSolver.java");
-		assertThat(javaPrep.runCommand()).containsExactly(
-				"java", "-Xmx192m", "-cp", "/work", "demo.app.CustomSolver");
-		assertThat(javaPrep.compileNeedsWritableWorkDir()).isTrue();
-		assertThat(javaPrep.runNeedsWritableWorkDir()).isFalse();
-
-		PythonExecutionAdapter pyAdapter = new PythonExecutionAdapter();
-		Path pyDir = Files.createDirectory(tempDir.resolve("py-test"));
-		PreparedExecution pyPrep = pyAdapter.prepare(pyDir, "print(input())", "app.py", props);
-		assertThat(pyDir.resolve("main.py")).exists();
-		assertThat(pyPrep.compileCommand()).isEmpty();
-		assertThat(pyPrep.runCommand()).containsExactly("python3", "-I", "-u", "/work/main.py");
-
-		CppExecutionAdapter cppAdapter = new CppExecutionAdapter();
-		Path cppDir = Files.createDirectory(tempDir.resolve("cpp-test"));
-		PreparedExecution cppPrep = cppAdapter.prepare(cppDir, "int main() { return 0; }", "sol.cpp", props);
-		assertThat(cppDir.resolve("main.cpp")).exists();
-		assertThat(cppPrep.compileCommand()).isPresent();
-		assertThat(cppPrep.runCommand()).containsExactly("/usr/bin/stdbuf", "-o0", "-e0", "/work/main");
-
-		CExecutionAdapter cAdapter = new CExecutionAdapter();
-		Path cDir = Files.createDirectory(tempDir.resolve("c-test"));
-		PreparedExecution cPrep = cAdapter.prepare(cDir, "int main() { return 0; }", "sol.c", props);
-		assertThat(cDir.resolve("main.c")).exists();
-		assertThat(cPrep.compileCommand()).isPresent();
-		assertThat(cPrep.compileCommand().get()).contains("gcc");
-		assertThat(cPrep.runCommand()).containsExactly("/usr/bin/stdbuf", "-o0", "-e0", "/work/main");
-
-		JavaScriptExecutionAdapter jsAdapter = new JavaScriptExecutionAdapter();
-		Path jsDir = Files.createDirectory(tempDir.resolve("js-test"));
-		PreparedExecution jsPrep = jsAdapter.prepare(jsDir, "console.log(42)", "index.js", props);
-		assertThat(jsDir.resolve("main.js")).exists();
-		assertThat(jsPrep.compileCommand()).isEmpty();
-		assertThat(jsPrep.runCommand()).containsExactly("node", "--max-old-space-size=96", "/work/main.js");
+	void mapsVerifiedLanguagesAndAliasesSafely() {
+		assertThat(ExecutionLanguage.fromId("java").orElseThrow().onlineCompilerId()).isEqualTo("openjdk-25");
+		assertThat(ExecutionLanguage.fromId("py").orElseThrow().onlineCompilerId()).isEqualTo("python-3.14");
+		assertThat(ExecutionLanguage.fromId("c").orElseThrow().onlineCompilerId()).isEqualTo("gcc-15");
+		assertThat(ExecutionLanguage.fromId("cpp").orElseThrow().onlineCompilerId()).isEqualTo("g++-15");
+		assertThat(ExecutionLanguage.fromId("node").orElseThrow().onlineCompilerId()).isEqualTo("nodejs-24");
+		assertThat(ExecutionLanguage.fromId("ts").orElseThrow().onlineCompilerId()).isEqualTo("typescript-deno");
+		assertThat(ExecutionLanguage.fromId("golang").orElseThrow().onlineCompilerId()).isEqualTo("go-1.26");
+		assertThat(ExecutionLanguage.fromId("csharp").orElseThrow().onlineCompilerId()).isEqualTo("dotnet-csharp-10");
+		assertThat(ExecutionLanguage.fromId("php").orElseThrow().onlineCompilerId()).isEqualTo("php-8.5");
+		assertThat(ExecutionLanguage.fromId("rb").orElseThrow().onlineCompilerId()).isEqualTo("ruby-4.0");
+		assertThat(ExecutionLanguage.fromId("rust").orElseThrow().onlineCompilerId()).isEqualTo("rust-1.93");
+		assertThat(ExecutionLanguage.fromId("brainfuck")).isEmpty();
 	}
 
 	@Test
-	void probeFailsClosedWhenContainerRuntimeIsUnavailable() {
-		ExecutionProperties missingBinaryProps = defaultProperties("nonexistent-docker-binary-phase16");
-		DockerSandboxExecutor executor = new DockerSandboxExecutor(missingBinaryProps);
+	void executesOverHttpWithInputFieldAndHandlesAllProviderResponsesWithoutRetrying() throws Exception {
+		AtomicInteger executeCalls = new AtomicInteger();
+		AtomicReference<String> seenAuthHeader = new AtomicReference<>();
+		AtomicReference<JsonNode> seenPayload = new AtomicReference<>();
+		AtomicReference<String> scenario = new AtomicReference<>("success");
 
-		SandboxProbeResult probe = executor.probe(
-				missingBinaryProps,
-				Set.of(ExecutionLanguage.JAVA.resolveImage(missingBinaryProps)));
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/api/compilers/", exchange -> {
+			byte[] bytes = """
+					{"compilers":[{"id":"openjdk-25"},{"id":"python-3.14"},{"id":"gcc-15"},{"id":"g++-15"},{"id":"nodejs-24"}]}
+					""".getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, bytes.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(bytes);
+			}
+		});
+		server.createContext("/api/run-code-sync/", exchange -> {
+			executeCalls.incrementAndGet();
+			seenAuthHeader.set(exchange.getRequestHeaders().getFirst("Authorization"));
+			String reqBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+			seenPayload.set(MAPPER.readTree(reqBody));
 
-		assertThat(probe.daemonAvailable()).isFalse();
-		assertThat(probe.availableImages()).isEmpty();
-		assertThat(probe.statusMessage()).containsIgnoringCase("Docker");
+			String mode = scenario.get();
+			int status = 200;
+			String body = switch (mode) {
+				case "success" -> """
+						{"output":"30\\n","error":"","status":"success","exit_code":0,"time":"0.0410","memory":"13500"}
+						""";
+				case "compile_err" -> """
+						{"output":"","error":"Main.java:1: error: ';' expected\\nerror: compilation failed\\n","status":"error","exit_code":1,"time":"0.35","memory":"200000"}
+						""";
+				case "runtime_err" -> """
+						{"output":"","error":"ZeroDivisionError: division by zero\\n","status":"error","exit_code":1,"time":"0.05","memory":"15000"}
+						""";
+				case "exit_timeout" -> """
+						{"output":"","error":"","status":"error","exit_code":124,"time":"10.00","memory":"12000"}
+						""";
+				case "oom" -> """
+						{"output":"","error":"Killed","status":"error","exit_code":137,"time":"0.12","memory":"524288"}
+						""";
+				case "bad_auth" -> {
+					status = 403;
+					yield "{\"detail\":\"Authentication credentials were not provided.\"}";
+				}
+				case "rate_limit" -> {
+					status = 429;
+					exchange.getResponseHeaders().add("Retry-After", "12");
+					yield "{\"detail\":\"Rate limit exceeded\"}";
+				}
+				case "malformed" -> "{not-valid-json";
+				case "http_timeout" -> {
+					try {
+						Thread.sleep(1600);
+					} catch (InterruptedException ignored) {
+						Thread.currentThread().interrupt();
+					}
+					yield "{\"output\":\"late\"}";
+				}
+				default -> {
+					status = 500;
+					yield "{\"detail\":\"Upstream crash\"}";
+				}
+			};
+			byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(status, bytes.length);
+			try (OutputStream os = exchange.getResponseBody()) {
+				os.write(bytes);
+			}
+		});
+		server.start();
+
+		try {
+			String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+			MockEnvironment testEnv = new MockEnvironment();
+			testEnv.setActiveProfiles("test");
+			String secretKey = "unit-test-secret-api-key";
+			OnlineCompilerExecutionProvider provider = new OnlineCompilerExecutionProvider(
+					defaultExecProps(),
+					props(true, baseUrl, secretKey, 900L, 4096, 50),
+					testEnv,
+					MAPPER,
+					Clock.systemUTC());
+
+			ProviderStatus health = provider.checkHealth(true);
+			assertThat(health.available()).isTrue();
+			assertThat(health.state()).isEqualTo("READY");
+			assertThat(health.interactiveStdinSupported()).isFalse();
+			assertThat(health.availableLanguageIds())
+					.containsExactlyInAnyOrderElementsOf(Set.of("java", "python", "c", "cpp", "javascript"));
+
+			// 1. Success + input payload verification (raw Authorization without Bearer prefix)
+			ProviderExecutionResult ok = provider.execute(new ProviderExecutionRequest(
+					"exec-ok", ExecutionLanguage.PYTHON, "python-3.14", "print(int(input())+int(input()))", "10\n20", 10, 256, false));
+			assertThat(ok.status()).isEqualTo(ExecutionStatus.COMPLETED);
+			assertThat(ok.stdout()).isEqualTo("30\n");
+			assertThat(ok.exitCode()).isEqualTo(0);
+			assertThat(seenAuthHeader.get()).isEqualTo(secretKey);
+			assertThat(seenPayload.get().path("compiler").asText()).isEqualTo("python-3.14");
+			assertThat(seenPayload.get().path("input").asText()).isEqualTo("10\n20");
+			assertThat(seenPayload.get().has("stdin")).isFalse();
+
+			// 2. Compilation error
+			scenario.set("compile_err");
+			ProviderExecutionResult compileErr = provider.execute(new ProviderExecutionRequest(
+					"exec-ce", ExecutionLanguage.JAVA, "openjdk-25", "class Main { broken }", "", 10, 512, false));
+			assertThat(compileErr.status()).isEqualTo(ExecutionStatus.COMPILATION_ERROR);
+			assertThat(compileErr.compileOutput()).contains("error: ';' expected");
+
+			// 3. Runtime error
+			scenario.set("runtime_err");
+			ProviderExecutionResult runtimeErr = provider.execute(new ProviderExecutionRequest(
+					"exec-re", ExecutionLanguage.PYTHON, "python-3.14", "1/0", "", 10, 256, false));
+			assertThat(runtimeErr.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
+			assertThat(runtimeErr.stderr()).contains("ZeroDivisionError");
+
+			// 4. Timeout exit code 124
+			scenario.set("exit_timeout");
+			ProviderExecutionResult timeoutRes = provider.execute(new ProviderExecutionRequest(
+					"exec-to", ExecutionLanguage.PYTHON, "python-3.14", "while True: pass", "", 10, 256, false));
+			assertThat(timeoutRes.status()).isEqualTo(ExecutionStatus.TIMEOUT);
+			assertThat(timeoutRes.timedOut()).isTrue();
+
+			// 5. OOM exit code 137
+			scenario.set("oom");
+			ProviderExecutionResult oomRes = provider.execute(new ProviderExecutionRequest(
+					"exec-oom", ExecutionLanguage.PYTHON, "python-3.14", "x='a'*10**9", "", 10, 256, false));
+			assertThat(oomRes.status()).isEqualTo(ExecutionStatus.RUNTIME_ERROR);
+			assertThat(oomRes.errorMessage()).containsIgnoringCase("memory");
+
+			// 6. Bad auth (must not leak API key)
+			scenario.set("bad_auth");
+			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
+					"exec-403", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+					.isInstanceOf(ExecutionProviderException.class)
+					.satisfies(ex -> assertThat(ex.getMessage()).doesNotContain(secretKey));
+
+			// 7. HTTP 429 Retry-After
+			scenario.set("rate_limit");
+			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
+					"exec-429", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+					.isInstanceOf(ExecutionProviderException.class)
+					.satisfies(ex -> {
+						ExecutionProviderException pex = (ExecutionProviderException) ex;
+						assertThat(pex.suggestedStatus()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+						assertThat(pex.getMessage()).contains("12 seconds");
+					});
+
+			// 8. Malformed JSON
+			scenario.set("malformed");
+			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
+					"exec-json", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+					.isInstanceOf(ExecutionProviderException.class)
+					.satisfies(ex -> assertThat(((ExecutionProviderException) ex).suggestedStatus())
+							.isEqualTo(HttpStatus.BAD_GATEWAY));
+
+			// 9. Request payload limit enforced before sending
+			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
+					"exec-big", ExecutionLanguage.PYTHON, "python-3.14", "x".repeat(5000), "", 10, 256, false)))
+					.isInstanceOf(IllegalArgumentException.class);
+
+			// 10. HTTP read timeout triggers exactly ONE provider call (no blind retry)
+			int callsBeforeTimeout = executeCalls.get();
+			scenario.set("http_timeout");
+			assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
+					"exec-http-to", ExecutionLanguage.PYTHON, "python-3.14", "print(1)", "", 10, 256, false)))
+					.isInstanceOf(ExecutionProviderException.class)
+					.satisfies(ex -> assertThat(((ExecutionProviderException) ex).suggestedStatus())
+							.isEqualTo(HttpStatus.GATEWAY_TIMEOUT));
+			assertThat(executeCalls.get()).isEqualTo(callsBeforeTimeout + 1);
+		} finally {
+			server.stop(0);
+		}
 	}
 }

@@ -2,6 +2,7 @@ package com.syncengine.exception;
 
 import com.mongodb.MongoException;
 import com.syncengine.chat.exception.ChatRateLimitException;
+import com.syncengine.execution.exception.ExecutionProviderException;
 import com.syncengine.execution.exception.ExecutionQueueFullException;
 import com.syncengine.execution.exception.ExecutionUnavailableException;
 import com.syncengine.util.DateTimeUtil;
@@ -190,8 +191,15 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ExecutionUnavailableException.class)
 	public ResponseEntity<ErrorResponse> handleExecutionUnavailable(
 			ExecutionUnavailableException ex, HttpServletRequest request) {
-		log.warn("Execution sandbox unavailable at {}: {}", request.getRequestURI(), ex.getMessage());
+		log.warn("Execution provider unavailable at {}: {}", request.getRequestURI(), ex.getMessage());
 		return buildErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request, null);
+	}
+
+	@ExceptionHandler(ExecutionProviderException.class)
+	public ResponseEntity<ErrorResponse> handleExecutionProviderError(
+			ExecutionProviderException ex, HttpServletRequest request) {
+		log.warn("Execution provider error at {}: {}", request.getRequestURI(), ex.getMessage());
+		return buildErrorResponse(ex.suggestedStatus(), ex.getMessage(), request, null);
 	}
 
 	@ExceptionHandler(ExecutionQueueFullException.class)

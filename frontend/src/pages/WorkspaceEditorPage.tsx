@@ -140,6 +140,7 @@ interface CreateModalState {
 interface FileExecutionState {
   selectedLanguage: string | null
   bottomTab: IdeBottomTab
+  stdin: string
   result: ExecutionResult | null
   errorMessage: string | null
 }
@@ -147,6 +148,7 @@ interface FileExecutionState {
 const DEFAULT_FILE_EXECUTION_STATE: FileExecutionState = {
   selectedLanguage: null,
   bottomTab: 'terminal',
+  stdin: '',
   result: null,
   errorMessage: null,
 }
@@ -320,6 +322,8 @@ export function WorkspaceEditorPage() {
   const [executionByFileId, setExecutionByFileId] = useState<
     Record<string, FileExecutionState>
   >({})
+  const submittingExecKeysRef = useRef<Set<string>>(new Set())
+  const [submittingExecKey, setSubmittingExecKey] = useState<string | null>(null)
   const [cachedContextFallback, setCachedContextFallback] = useState<{
     workspace: WorkspaceDetail
     fileTree: WorkspaceFileTreeNode[]
@@ -1196,15 +1200,16 @@ export function WorkspaceEditorPage() {
     } catch {
       setExecutionCapabilities({
         sandboxAvailable: false,
-        sandboxMessage: 'Execution sandbox status unavailable.',
+        sandboxStatus: 'PROVIDER_UNAVAILABLE',
+        sandboxMessage: 'Code execution provider is unavailable.',
+        interactiveStdinSupported: false,
         limits: {
-          maxExecutionTimeMs: 5000,
+          maxExecutionTimeMs: 10000,
           maxCompileTimeMs: 10000,
           maxSourceBytes: 102400,
           maxStdinBytes: 32768,
           maxOutputBytes: 1048576,
-          cpus: 1,
-          pidsLimit: 32,
+          maxMemoryMb: 512,
         },
         languages: [],
       })
@@ -1470,6 +1475,7 @@ export function WorkspaceEditorPage() {
     fileName: string
     language: string
     sourceCode: string
+    stdin?: string
     compileOnly?: boolean
     displayCommand?: string
     onFinished?: (result: ExecutionResult) => void
@@ -1481,10 +1487,17 @@ export function WorkspaceEditorPage() {
       fileName,
       language,
       sourceCode,
+      stdin,
       compileOnly = false,
       displayCommand,
       onFinished,
     } = params
+
+    if (submittingExecKeysRef.current.has(targetKey)) {
+      return
+    }
+    submittingExecKeysRef.current.add(targetKey)
+    setSubmittingExecKey(targetKey)
 
     clearExecutionPolling(targetKey)
     setExecutionPanelOpen(true)
@@ -1502,14 +1515,15 @@ export function WorkspaceEditorPage() {
     terminalRef.current?.focus()
 
     try {
+      const effectiveStdin = stdin ?? executionByFileId[targetKey]?.stdin ?? ''
       const submitted = await executionService.submitExecution({
         workspaceId: effectiveWorkspace.id,
         fileId,
         fileName,
         language,
         sourceCode,
-        stdin: '',
-        interactive: !compileOnly,
+        stdin: compileOnly ? '' : effectiveStdin,
+        interactive: false,
         compileOnly,
       })
 
@@ -1580,6 +1594,14 @@ export function WorkspaceEditorPage() {
                 !cur.finishedBannerShown
               ) {
                 terminalRef.current?.writeStderr(`${latest.compileOutput}\n`)
+              } else if (
+                latest.status === 'FAILED' &&
+                latest.errorMessage &&
+                !latest.stderr &&
+                cur &&
+                !cur.finishedBannerShown
+              ) {
+                terminalRef.current?.writeStderr(`${latest.errorMessage}\n`)
               }
 
               const nextTab: IdeBottomTab =
@@ -1633,6 +1655,9 @@ export function WorkspaceEditorPage() {
         bottomTab: 'problems',
         errorMessage: msg,
       }))
+    } finally {
+      submittingExecKeysRef.current.delete(targetKey)
+      setSubmittingExecKey((prev) => (prev === targetKey ? null : prev))
     }
   }
 
@@ -1667,6 +1692,7 @@ export function WorkspaceEditorPage() {
       fileName: activeTab.name,
       language: targetLanguage,
       sourceCode: liveSource,
+      stdin: activeExecutionState.stdin,
       compileOnly: false,
     })
   }
@@ -1687,6 +1713,12 @@ export function WorkspaceEditorPage() {
   const handleSendTerminalStdin = async (input: string, eof = false) => {
     const activeResult = activeExecutionState.result
     if (activeResult && !isTerminalExecutionStatus(activeResult.status)) {
+      if (!executionCapabilities?.interactiveStdinSupported) {
+        terminalRef.current?.writeStderr(
+          '\n[Pre-run stdin mode: enter standard input in Input (stdin) before clicking Run; interactive mid-run input is not supported.]\n',
+        )
+        return
+      }
       try {
         await executionService.sendStdin(activeResult.executionId, input, eof)
       } catch (err) {
@@ -1874,7 +1906,7 @@ export function WorkspaceEditorPage() {
     const ensureRuntimeAvailable = (langId: string, label: string): boolean => {
       if (!executionCapabilities?.sandboxAvailable) {
         terminalRef.current?.writeStderr(
-          `${label} runtime unavailable: ${executionCapabilities?.sandboxMessage ?? 'Docker execution sandbox is not ready.'}\r\n`,
+          `${label} runtime unavailable: ${executionCapabilities?.sandboxMessage ?? 'Execution provider is unavailable.'}\r\n`,
         )
         terminalRef.current?.writePrompt()
         return false
@@ -1882,7 +1914,7 @@ export function WorkspaceEditorPage() {
       const cap = executionCapabilities.languages.find((l) => l.id === langId)
       if (!cap?.available) {
         terminalRef.current?.writeStderr(
-          `${label} runtime unavailable: ${cap?.unavailableReason ?? `Sandbox image for ${label} is not installed.`}\r\n`,
+          `${label} runtime unavailable: ${cap?.unavailableReason ?? `${label} runtime is unavailable.`}\r\n`,
         )
         terminalRef.current?.writePrompt()
         return false
@@ -2586,6 +2618,7 @@ export function WorkspaceEditorPage() {
         sandboxLoading={isLoadingCapabilities}
         sandboxMessage={executionCapabilities?.sandboxMessage ?? null}
         executionStatus={activeExecutionState.result?.status ?? null}
+        executionSubmitting={submittingExecKey === activeExecKey}
         executionPanelOpen={executionPanelOpen}
         onRunCode={() => void handleRunCode()}
         onCancelExecution={() => void handleCancelExecution()}
@@ -2889,7 +2922,13 @@ export function WorkspaceEditorPage() {
               }
               capabilities={executionCapabilities}
               isLoadingCapabilities={isLoadingCapabilities}
-              onRefreshCapabilities={() => void loadExecutionCapabilities(true)}
+              stdinValue={activeExecutionState.stdin}
+              onChangeStdin={(nextStdin) => {
+                updateFileExecutionState(activeExecKey, (prev) => ({
+                  ...prev,
+                  stdin: nextStdin,
+                }))
+              }}
               onRefreshHistory={() => {
                 if (activeFileId) {
                   void loadRevisionHistory(activeFileId, 0, false)

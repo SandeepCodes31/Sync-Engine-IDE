@@ -87,43 +87,25 @@ app:
     publish-timeout-ms: ${REDIS_PUBLISH_TIMEOUT_MS:2000}
   execution:
     enabled: ${EXECUTION_ENABLED:true}
-    mode: ${EXECUTION_MODE:local}
-    remote-url: ${EXECUTION_REMOTE_URL:}
-    remote-auth-token: ${EXECUTION_REMOTE_AUTH_TOKEN:}
-    remote-connect-timeout-ms: ${EXECUTION_REMOTE_CONNECT_TIMEOUT_MS:5000}
-    remote-request-timeout-ms: ${EXECUTION_REMOTE_REQUEST_TIMEOUT_MS:75000}
-    health-monitor-interval-ms: ${EXECUTION_HEALTH_MONITOR_INTERVAL_MS:15000}
-    dev-diagnostics: ${EXECUTION_DEV_DIAGNOSTICS:true}
-    docker-binary: ${EXECUTION_DOCKER_BINARY:docker}
-    docker-host: ${DOCKER_HOST:}
-    docker-tls-verify: ${DOCKER_TLS_VERIFY:}
-    docker-cert-path: ${DOCKER_CERT_PATH:}
-    docker-connect-timeout-ms: ${DOCKER_CONNECT_TIMEOUT:5000}
-    docker-operation-timeout-ms: ${DOCKER_OPERATION_TIMEOUT:30000}
-    docker-runtime: ${EXECUTION_DOCKER_RUNTIME:}
-    temp-base-dir: ${EXECUTION_TEMP_DIR:}
     max-concurrent-executions: ${EXECUTION_MAX_CONCURRENT:4}
     max-queued-executions: ${EXECUTION_MAX_QUEUED:12}
     max-pending-per-user: ${EXECUTION_MAX_PENDING_PER_USER:2}
     rate-limit-window-seconds: ${EXECUTION_RATE_LIMIT_WINDOW_SECONDS:60}
     max-submissions-per-window: ${EXECUTION_MAX_SUBMISSIONS_PER_WINDOW:20}
-    default-timeout-ms: ${EXECUTION_TIMEOUT_MS:5000}
-    compile-timeout-ms: ${EXECUTION_COMPILE_TIMEOUT_MS:10000}
-    interactive-timeout-ms: ${EXECUTION_INTERACTIVE_TIMEOUT_MS:60000}
     max-source-bytes: ${EXECUTION_MAX_SOURCE_BYTES:102400}
     max-stdin-bytes: ${EXECUTION_MAX_STDIN_BYTES:32768}
     max-output-bytes: ${EXECUTION_MAX_OUTPUT_BYTES:1048576}
-    cpus: ${EXECUTION_CPUS:1.0}
-    pids-limit: ${EXECUTION_PIDS_LIMIT:32}
-    capability-cache-ms: ${EXECUTION_CAPABILITY_CACHE_MS:10000}
-    java-image: ${EXECUTION_JAVA_IMAGE:eclipse-temurin:21-jdk-alpine}
-    java-memory-mb: ${EXECUTION_JAVA_MEMORY_MB:256}
-    python-image: ${EXECUTION_PYTHON_IMAGE:python:3.12-alpine}
-    python-memory-mb: ${EXECUTION_PYTHON_MEMORY_MB:128}
-    cpp-image: ${EXECUTION_CPP_IMAGE:gcc:14-bookworm}
-    cpp-memory-mb: ${EXECUTION_CPP_MEMORY_MB:256}
-    javascript-image: ${EXECUTION_JAVASCRIPT_IMAGE:node:22-alpine}
-    javascript-memory-mb: ${EXECUTION_JAVASCRIPT_MEMORY_MB:128}
+    capability-cache-ms: ${EXECUTION_CAPABILITY_CACHE_MS:60000}
+    online-compiler:
+      enabled: ${ONLINE_COMPILER_ENABLED:true}
+      base-url: ${ONLINE_COMPILER_BASE_URL:https://api.onlinecompiler.io}
+      api-key: ${ONLINE_COMPILER_API_KEY:}
+      connect-timeout-ms: ${ONLINE_COMPILER_CONNECT_TIMEOUT:5000}
+      response-timeout-ms: ${ONLINE_COMPILER_RESPONSE_TIMEOUT:35000}
+      time-limit-seconds: ${ONLINE_COMPILER_TIME_LIMIT_SECONDS:10}
+      memory-limit-mb: ${ONLINE_COMPILER_MEMORY_LIMIT_MB:512}
+      max-request-size-bytes: ${ONLINE_COMPILER_MAX_REQUEST_SIZE:131072}
+      rate-limit-per-minute: ${ONLINE_COMPILER_RATE_LIMIT:50}
 
 management:
   endpoints:

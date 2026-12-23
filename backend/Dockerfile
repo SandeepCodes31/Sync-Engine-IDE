@@ -13,20 +13,15 @@ RUN mvn -B -DskipTests clean package \
 FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
 
-# Install only the Docker CLI client (never a daemon) so DockerSandboxExecutor can launch
-# hardened sibling sandbox containers over the explicitly mounted socket boundary.
-RUN apk add --no-cache docker-cli \
- && addgroup -g 10001 -S syncgroup \
+# Create unprivileged application user; code execution uses external HTTPS OnlineCompiler.io API.
+RUN addgroup -g 10001 -S syncgroup \
  && adduser -u 10001 -S -G syncgroup -h /app -s /sbin/nologin syncuser \
- && mkdir -p /tmp/sync-engine-exec \
- && chown -R 10001:10001 /app /tmp/sync-engine-exec \
- && chmod 0711 /tmp/sync-engine-exec
+ && chown -R 10001:10001 /app
 
 COPY --from=builder --chown=10001:10001 /build/app.jar /app/app.jar
 
 ENV SERVER_PORT=8080 \
-    JAVA_TOOL_OPTIONS="-XX:InitialRAMPercentage=35.0 -XX:MaxRAMPercentage=70.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom" \
-    EXECUTION_TEMP_DIR=/tmp/sync-engine-exec
+    JAVA_TOOL_OPTIONS="-XX:InitialRAMPercentage=35.0 -XX:MaxRAMPercentage=70.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/urandom"
 
 USER 10001:10001
 

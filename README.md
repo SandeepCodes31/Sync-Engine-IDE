@@ -136,10 +136,10 @@ Sync Engine addresses these challenges by combining CRDT synchronization (`Yjs`)
 - **Notifications & Recent Activity:** Persistent notification feed (`NotificationController`) and paginated workspace audit stream (`WorkspaceActivityController`) with category/actor/workspace filters, summary counts, and real-time STOMP delivery.
 - **Global Search:** Authenticated cross-workspace search across workspaces, files, folders, and collaborators (`GET /api/v1/search`).
 
-### G. Integrated Terminal & Docker Code Execution
-- **Integrated Terminal (`IntegratedTerminal`, `terminalCommandEngine.ts`):** Uses `@xterm/xterm` + `@xterm/addon-fit` with virtual workspace commands (`help`, `cls`/`clear`, `pwd`, `cd`, `ls`/`dir`, `mkdir`, `touch`, `echo`, `exit`, `run`) and `ArrowUp`/`ArrowDown` history.
-- **Sandboxed Execution (`CodeExecutionService`, `DockerSandboxExecutor`):** Supports interactive and batch execution via both the `Run` button and terminal commands (`node <file>`, `python`/`python3 <file>`, `javac <File.java>`, `java <ClassName>`, `g++ <file> [-o <out>]`, `./<out>`).
-- **Verified Languages (`ExecutionLanguage`):** **Java**, **Python**, **C**, **C++**, and **JavaScript** (Node.js) via configured Docker images (`eclipse-temurin:21-jdk-alpine`, `python:3.12-alpine`, `gcc:14-bookworm`, `node:22-alpine`). Live host verification of all 5 images depends on having those images pulled in Docker Engine.
+### G. Integrated Terminal & Remote Code Execution (OnlineCompiler.io)
+- **Integrated Terminal (`IntegratedTerminal`, `terminalCommandEngine.ts`):** Uses `@xterm/xterm` + `@xterm/addon-fit` with virtual workspace commands (`help`, `cls`/`clear`, `pwd`, `cd`, `ls`/`dir`, `mkdir`, `touch`, `echo`, `exit`, `run`), a pre-run `Input (stdin)` bar, and `ArrowUp`/`ArrowDown` history.
+- **Remote Provider Execution (`CodeExecutionService`, `ExecutionProvider`, `OnlineCompilerExecutionProvider`):** Delegates authenticated workspace executions via HTTPS to `https://api.onlinecompiler.io/api/run-code-sync/` via both the `Run` button and terminal commands (`node <file>`, `python`/`python3 <file>`, `javac <File.java>`, `java <ClassName>`, `g++ <file> [-o <out>]`, `./<out>`). Pre-run `stdin` (`input`) is supplied up front before clicking `Run`; interactive mid-run stdin streaming is not supported by OnlineCompiler.io's batch API.
+- **Supported Languages (`ExecutionLanguage`):** **Java** (`openjdk-25`), **Python** (`python-3.14`), **C** (`gcc-15`), **C++** (`g++-15`), **JavaScript** (`nodejs-24`), **TypeScript** (`typescript-deno`), **Go** (`go-1.26`), **C#** (`dotnet-csharp-10`), **PHP** (`php-8.5`), **Ruby** (`ruby-4.0`), and **Rust** (`rust-1.93`).
 
 ### H. Revision History
 - Persisted immutable document revisions (`DocumentRevisionEntity` in `document_revisions`) supporting `INITIAL`, `AUTO`, `MANUAL`, and `RESTORATION` checkpoints with SHA-256 content hashes, line/byte metadata, author attribution, line-by-line diffs (`RevisionDiffService`), preview inspection, and restoration into live collaborative sessions.
@@ -161,7 +161,7 @@ Sync Engine addresses these challenges by combining CRDT synchronization (`Yjs`)
 | **Real-Time & Messaging** | Spring WebSocket + STOMP message broker, Spring Data Redis (Pub/Sub + presence store) |
 | **Persistence** | Spring Data MongoDB + MongoDB GridFS (`ProfilePhotoService`) |
 | **Security & Auth** | `io.jsonwebtoken:jjwt` (`0.13.0`), BCrypt, `OriginCsrfProtectionFilter`, `StompAuthChannelInterceptor` |
-| **Code Execution** | Docker Engine CLI via `DockerSandboxExecutor` (`eclipse-temurin:21-jdk-alpine`, `python:3.12-alpine`, `gcc:14-bookworm`, `node:22-alpine`) |
+| **Code Execution** | `ExecutionProvider` -> `OnlineCompilerExecutionProvider` (`https://api.onlinecompiler.io/api/run-code-sync/`) supporting 11 runtimes |
 | **Observability** | Spring Boot Actuator (`/actuator/health`, `/actuator/info`, `/actuator/prometheus`), Micrometer Prometheus Registry, Grafana, cAdvisor |
 | **Infrastructure & Proxy** | Docker, Docker Compose, Nginx (`nginxinc/nginx-unprivileged:1.27-alpine`) |
 | **Testing & Quality** | Backend: JUnit 5, Spring Boot Test, Mockito, `embedded-redis` `1.4.3`; Frontend: Vitest `5.1.2`, React Testing Library `16.3.3`, `jsdom`, `oxlint` `1.94.0`; Load tests: `k6` (`performance-tests/`) |
@@ -185,7 +185,7 @@ flowchart TD
         WS[Workspace, File, Revision, Search, Settings]
         Collab[CrdtSyncController & YjsAsyncPersistenceCoordinator]
         Presence[Presence & Chat Handlers]
-        Exec[CodeExecutionService & DockerSandboxExecutor]
+        Exec[CodeExecutionService & OnlineCompilerExecutionProvider]
         Metrics[Actuator & Micrometer Prometheus]
     end
 
@@ -235,8 +235,8 @@ Sync Engine/
 │       │   │   ├── config/          # Security, CORS, JWT, WebSocket, prod validators
 │       │   │   ├── controller/      # Auth, Workspace, File, User, CRDT STOMP, System
 │       │   │   ├── crdt/            # CRDT operations, models & custom RGA engine modules
-│       │   │   ├── execution/       # Language adapters, DockerSandboxExecutor, job service
-│       │   │   ├── health/          # Docker sandbox & distributed health indicators
+│       │   │   ├── execution/       # ExecutionProvider, OnlineCompilerExecutionProvider, job service
+│       │   │   ├── health/          # Execution provider & distributed Redis health indicators
 │       │   │   ├── model/           # MongoDB @Document entities (User, Workspace, CRDT, etc.)
 │       │   │   ├── notification/    # In-app notification persistence & controller
 │       │   │   ├── presence/        # Room membership, cursors, selections, viewers
@@ -326,17 +326,17 @@ sequenceDiagram
 
 ## 9. Authentication and Security
 
-Implemented backend and infrastructure security controls (verified in `SecurityConfig`, `JwtService`, `TokenService`, `OriginCsrfProtectionFilter`, `StompAuthChannelInterceptor`, `DockerSandboxExecutor`, and `ProdConfigurationValidator`):
+Implemented backend and infrastructure security controls (verified in `SecurityConfig`, `JwtService`, `TokenService`, `OriginCsrfProtectionFilter`, `StompAuthChannelInterceptor`, `OnlineCompilerExecutionProvider`, and `ProdConfigurationValidator`):
 
 - **JWT + Refresh Cookie Flow:** Access tokens are signed HS256 JWTs (`JWT_SECRET`, validated >= 32 bytes in `prod` by `ProdConfigurationValidator`). Refresh tokens are random opaque tokens hashed (`SHA-256`) before persistence in `refresh_tokens`, delivered via `HttpOnly` cookies scoped to `/api/v1/auth`, rotated on every `/refresh`, and revoked across the token family if reuse is detected.
 - **Origin CSRF Filtering:** `OriginCsrfProtectionFilter` validates `Origin`/`Referer` headers on cookie-authenticated refresh/logout flows against configured `CORS_ALLOWED_ORIGINS`.
 - **Security Headers:** Configured in `SecurityConfig` (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, CSP `default-src 'self'; frame-ancestors 'none'; object-src 'none'`, HSTS, and `Permissions-Policy`).
 - **Rate Limiting:** Sliding-window limits (`SecurityRateLimitService`) protect auth endpoints (`/register`, `/login`, `/refresh`), workspace creation, execution submissions, and WebSocket message rates (`WS_MAX_MESSAGES_PER_WINDOW`).
 - **WebSocket & STOMP ACLs:** JWT checked at STOMP `CONNECT`; `ObjectId` format + workspace membership + role restrictions verified on `SUBSCRIBE` and `SEND`.
-- **Execution Sandbox Isolation:** `DockerSandboxExecutor` enforces `--network=none`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, non-root user execution, read-only root or bounded `/work`, `--cpus`, `--memory`, `--pids-limit`, bounded source/stdin/output byte ceilings, and forced `docker rm -f` cleanup on completion, timeout, or cancellation.
+- **Remote Execution Isolation & Quota Protection:** `OnlineCompilerExecutionProvider` enforces HTTPS in `prod`, keeps `ONLINE_COMPILER_API_KEY` strictly on the backend (never forwarded to Vercel or logged), disables blind retries to prevent duplicate runs, validates payload sizes (`100 KB` source, `32 KB` stdin), caps execution duration (`10s` default / `30s` max), and enforces per-user + global provider rate limits (`50 req/min` < OnlineCompiler Free tier `60 req/min`).
 - **Metrics Protection:** In `prod`, `/actuator/prometheus` and `/actuator/metrics` require a dedicated `METRICS_SCRAPE_TOKEN` via `MetricsScrapeAuthFilter`.
 
-> **Security Scope Note:** Security controls rely on properly configured runtime secrets (`JWT_SECRET`, `METRICS_SCRAPE_TOKEN`, TLS termination at Nginx/reverse proxy with `COOKIE_SECURE=true`), and code execution relies on Docker Engine's Linux container isolation. No application should be considered unconditionally immune to zero-day kernel or runtime vulnerabilities.
+> **Security Scope Note:** Security controls rely on properly configured runtime secrets (`JWT_SECRET`, `ONLINE_COMPILER_API_KEY`, `METRICS_SCRAPE_TOKEN`, TLS termination at Nginx/reverse proxy with `COOKIE_SECURE=true`). Third-party execution runs inside OnlineCompiler.io's remote sandboxes (do not send application secrets or credentials inside code/stdin).
 
 ---
 
@@ -435,12 +435,12 @@ Unless noted as **Public**, endpoints require `Authorization: Bearer <accessToke
 #### Code Execution, Chat, Activity, Notifications, Search, Settings & System
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/v1/executions/capabilities` | Authenticated | Report Docker sandbox readiness, limits, and verified runtime availability. |
+| `GET` | `/api/v1/executions/capabilities` | Authenticated | Report OnlineCompiler.io provider readiness, limits, `interactiveStdinSupported=false`, and supported runtimes. |
 | `GET` | `/api/v1/executions/history` | Workspace Member | Recent execution runs for a workspace (`?workspaceId=...`). |
-| `POST` | `/api/v1/executions` | Workspace Member (rate-limited) | Submit code execution job (supports `compileOnly`, `interactive`, `stdin`). |
+| `POST` | `/api/v1/executions` | Workspace Member (rate-limited) | Submit code execution job (supports `compileOnly`, batch `stdin`). |
 | `GET` | `/api/v1/executions/{executionId}` / `/status` | Job Owner | Poll full execution output or lightweight status. |
-| `POST` | `/api/v1/executions/{executionId}/stdin` | Job Owner | Forward interactive stdin lines/EOF to running container. |
-| `POST` | `/api/v1/executions/{executionId}/cancel` | Job Owner | Terminate and remove running execution container. |
+| `POST` | `/api/v1/executions/{executionId}/stdin` | Job Owner | Returns `400` with explicit non-interactive notice on OnlineCompiler.io. |
+| `POST` | `/api/v1/executions/{executionId}/cancel` | Job Owner | Cancel active/queued execution job. |
 | `GET` / `POST` | `/api/v1/workspaces/{workspaceId}/chat/messages` | Workspace Member | Paginated chat history or create message (`TEXT` / `CODE_SNIPPET`). |
 | `PATCH` / `DELETE` | `/api/v1/workspaces/{workspaceId}/chat/messages/{messageId}` | Author (`PATCH`) / Author,`OWNER`,`ADMIN` (`DELETE`) | Edit or soft-delete chat message. |
 | `POST` / `GET` | `/api/v1/workspaces/{workspaceId}/chat/read` & `/unread` | Workspace Member | Mark chat read up to message ID or fetch unread count. |
@@ -477,24 +477,21 @@ Unless noted as **Public**, endpoints require `Authorization: Bearer <accessToke
 - **Maven** (optional — Maven Wrapper `backend/mvnw.cmd` / `backend/mvnw` is included)
 - **MongoDB** (MongoDB Atlas URI or local MongoDB instance)
 - **Redis** (optional for single-node local mode; required when `REDIS_ENABLED=true` for distributed coordination)
-- **Docker Desktop / Docker Engine** (required for sandboxed code execution and Compose runs)
+- **Docker** *(optional — only needed for local containerized builds via `docker-compose.yml`, never required for code execution)*
 
 ### 1. Clone the Repository
 
 ```powershell
-git clone https://github.com/<your-username>/sync-engine.git
-cd sync-engine
+git clone https://github.com/SandeepCodes31/Sync-Engine-IDE.git
+cd "Sync Engine"
 ```
 
-### 2. Pull Required Sandbox Execution Images (for Code Execution)
+### 2. Configure OnlineCompiler.io API Key (for Code Execution)
 
-Verify Docker Engine is running, then pull the 4 pinned runtime images configured in `application.yml`:
+Obtain an API key from [OnlineCompiler.io](https://onlinecompiler.io/) (Free tier includes `100,000` runs/month, `60 req/min`, `4` concurrent runs, `30s` max timeout, `512 MB` max memory) and set `ONLINE_COMPILER_API_KEY` in `backend/.env` or your runtime environment:
 
 ```powershell
-docker pull eclipse-temurin:21-jdk-alpine
-docker pull python:3.12-alpine
-docker pull gcc:14-bookworm
-docker pull node:22-alpine
+$env:ONLINE_COMPILER_API_KEY = "<your-onlinecompiler-api-key>"
 ```
 
 ### 3. Configure Environment Variables
@@ -549,13 +546,13 @@ Spring Boot loads environment variables and optional `.env` files (`optional:fil
 | `REDIS_USERNAME` / `REDIS_PASSWORD` | `default` / `""` | When Redis enabled | Redis ACL username and password. |
 | `REDIS_SSL_ENABLED` | `false` | No | Enables TLS for Lettuce Redis connections (`REDIS_SSL_ENABLED=true` for TLS endpoints). |
 | `SYNC_INSTANCE_ID` | `sync-backend-1` | No | Unique node identifier used to filter Redis self-echoes. |
-| `EXECUTION_ENABLED` | `true` | No | Toggles Docker-based code execution engine. |
-| `EXECUTION_DOCKER_BINARY` | `docker` | No | Docker CLI binary path/name used by `DockerSandboxExecutor`. |
-| `EXECUTION_TEMP_DIR` | `/tmp/sync-engine-exec` | No | Host/shared directory mounted into sandbox containers as `/work`. |
-| `EXECUTION_JAVA_IMAGE` | `eclipse-temurin:21-jdk-alpine` | No | Java compiler & JRE runtime container image. |
-| `EXECUTION_PYTHON_IMAGE` | `python:3.12-alpine` | No | Python runtime container image. |
-| `EXECUTION_CPP_IMAGE` | `gcc:14-bookworm` | No | C & C++ (`gcc`/`g++`) container image. |
-| `EXECUTION_JAVASCRIPT_IMAGE` | `node:22-alpine` | No | JavaScript (`node`) container image. |
+| `EXECUTION_ENABLED` | `true` | No | Master toggle for remote code execution orchestration. |
+| `ONLINE_COMPILER_ENABLED` | `true` | No | Enables `OnlineCompilerExecutionProvider`. |
+| `ONLINE_COMPILER_BASE_URL` | `https://api.onlinecompiler.io` | No | OnlineCompiler.io HTTPS endpoint base URL. |
+| `ONLINE_COMPILER_API_KEY` | `<private-api-key>` | **Yes (execution)** | Private API key passed in `Authorization` header (backend-only; never put in Vercel). |
+| `ONLINE_COMPILER_TIME_LIMIT_SECONDS` | `10` | No | Execution timeout cap in seconds (`1..30`). |
+| `ONLINE_COMPILER_MEMORY_LIMIT_MB` | `512` | No | Execution memory cap in MB (`16..512`). |
+| `ONLINE_COMPILER_RATE_LIMIT` | `50` | No | Backend-side requests/min cap protecting OnlineCompiler Free tier (`60 req/min`). |
 | `SYNC_PUBLIC_API_BASE_URL` | `/api/v1` (or `https://api.example.com/api/v1`) | Frontend build/Docker | Public REST base URL injected via `runtime-config.js` or `VITE_API_BASE_URL`. |
 | `SYNC_PUBLIC_WS_URL` | `""` (derives from origin) | Frontend build/Docker | Explicit WebSocket `/ws` URL when frontend and backend are on separate hosts. |
 | `METRICS_SCRAPE_TOKEN` | `<random-token>` | **Yes (`prod`)** | Bearer token protecting `/actuator/prometheus` and `/actuator/metrics`. |
@@ -607,7 +604,7 @@ The repository includes multi-stage Dockerfiles (`backend/Dockerfile`, `frontend
 | Compose File | Services | Purpose |
 |---|---|---|
 | `docker-compose.redis.yml` | `redis` (`redis:7-alpine`, port `6379`) | Lightweight standalone Redis for local multi-instance development. |
-| `docker-compose.yml` | `backend`, `frontend`, `proxy` (`nginx-unprivileged` on port `80`), optional profile `monitoring` (`prometheus`, `grafana`) | Full local containerized stack with `/var/run/docker.sock` mounted for sandbox execution. |
+| `docker-compose.yml` | `backend`, `frontend`, `proxy` (`nginx-unprivileged` on port `80`), optional profile `monitoring` (`prometheus`, `grafana`) | Full local containerized stack (code execution uses HTTPS OnlineCompiler.io — no Docker socket mount required). |
 | `docker-compose.prod.yml` | `backend` (`prod` profile), `frontend`, `proxy` (HTTP `80` / HTTPS `443` with TLS cert mounts), optional `monitoring` (`prometheus`, `grafana`, `cadvisor`) | Production Compose configuration where backend is internal-only on `sync-net` behind Nginx. |
 
 ### Launch & Verify Containers
@@ -622,8 +619,6 @@ docker compose --profile monitoring up -d --build
 # Inspect service health
 docker compose ps
 ```
-
-> **Note:** On Windows/Docker Desktop or Linux hosts, `backend` requires the host Docker socket mount (`/var/run/docker.sock:/var/run/docker.sock`) and matching shared temp path (`/tmp/sync-engine-exec`) so sibling sandbox containers created by `DockerSandboxExecutor` can mount `/work`.
 
 ---
 
@@ -668,20 +663,20 @@ cd backend
 
 ## 17. Deployment
 
-Sync Engine separates its **static React SPA frontend** from its **stateful Spring Boot + STOMP WebSocket + Docker execution backend**:
+Sync Engine separates its **static React SPA frontend** from its **stateful Spring Boot + STOMP WebSocket + OnlineCompiler.io execution backend**:
 
-> **Important Architectural Rule:** Do **not** attempt to deploy the Spring Boot WebSocket/STOMP server as a Vercel serverless function. Vercel hosts only the static React frontend (`frontend/dist`); the Spring Boot backend requires a long-lived container or VM runtime.
+> **Important Architectural Rule:** Do **not** attempt to deploy the Spring Boot WebSocket/STOMP server as a Vercel serverless function, and **never** expose `ONLINE_COMPILER_API_KEY` in Vercel environment variables. Vercel hosts only the static React frontend (`frontend/dist`); the Spring Boot backend requires a long-lived container or Web Service runtime (such as Render).
 
 ### Recommended Deployment Architecture
 
-1. **Frontend on Vercel:**
+1. **Frontend on Vercel (`https://sync-engine-ide.vercel.app`):**
    - Connect your GitHub repository to Vercel.
    - Set **Root Directory** to `frontend`.
    - Set **Build Command** to `npm run build` and **Output Directory** to `dist`.
-   - Configure `VITE_API_BASE_URL` (e.g. `https://api.yourdomain.com/api/v1`) and `VITE_WS_URL` (e.g. `wss://api.yourdomain.com/ws`), or serve via Docker/Nginx using `SYNC_PUBLIC_API_BASE_URL` and `SYNC_PUBLIC_WS_URL`.
-2. **Backend on a Container Host / VM (Docker Compose + Nginx TLS):**
-   - Deploy `docker-compose.prod.yml` onto a Docker-capable Linux VM (required if `EXECUTION_ENABLED=true` so `DockerSandboxExecutor` can spawn isolated language containers; managed PaaS hosts without Docker socket access must set `EXECUTION_ENABLED=false` or delegate executions to a private worker VM).
-   - Set `SPRING_PROFILES_ACTIVE=prod`, `COOKIE_SECURE=true`, strong 256-bit `JWT_SECRET`, `METRICS_SCRAPE_TOKEN`, and exact HTTPS `FRONTEND_ORIGIN`.
+   - Configure `VITE_API_BASE_URL` (e.g. `https://sync-engine-backend-498c.onrender.com/api/v1`) and `VITE_WS_URL` (e.g. `wss://sync-engine-backend-498c.onrender.com/ws`), or serve via Docker/Nginx using `SYNC_PUBLIC_API_BASE_URL` and `SYNC_PUBLIC_WS_URL`.
+2. **Backend on Render (`https://sync-engine-backend-498c.onrender.com`) or Container Host:**
+   - Deploy `backend/Dockerfile` on Render (Root Directory `backend`) or `docker-compose.prod.yml` behind Nginx TLS.
+   - Set `SPRING_PROFILES_ACTIVE=prod`, `COOKIE_SECURE=true`, `COOKIE_SAME_SITE=None` (for cross-origin Vercel + Render), strong 256-bit `JWT_SECRET`, `ONLINE_COMPILER_API_KEY`, `EXECUTION_ENABLED=true`, `ONLINE_COMPILER_ENABLED=true`, and exact HTTPS `FRONTEND_ORIGIN`.
 3. **Managed Databases:**
    - **MongoDB Atlas** for `MONGODB_URI` / `MONGODB_DATABASE` (durable application data & GridFS).
    - **Redis Cloud** (or private Redis) for `REDIS_ENABLED=true` across multiple backend replicas (`REDIS_SSL_ENABLED=true` when TLS is configured).

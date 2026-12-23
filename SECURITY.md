@@ -62,19 +62,18 @@ Sync Engine enforces defense-in-depth at the backend API, WebSocket/STOMP, CRDT,
 
 ---
 
-## 6. Docker Code Execution Isolation
+## 6. Remote Code Execution Security (OnlineCompiler.io Provider)
 
-`DockerSandboxExecutor` and `CodeExecutionService` isolate every execution in disposable containers and never execute untrusted code on the host:
+`OnlineCompilerExecutionProvider` and `CodeExecutionService` delegate program compilation and execution over HTTPS (`https://api.onlinecompiler.io/api/run-code-sync/`) without running user code on the Spring Boot host or requiring Docker-in-Docker access:
 
-- Non-root user `--user 65534:65534`
-- `--network none` (no external/internal network)
-- `--ipc none` (no host/shared IPC namespaces)
-- `--cap-drop=ALL` and `--security-opt=no-new-privileges:true`
-- `--read-only` root filesystem with size-capped `--tmpfs /tmp:rw,noexec,nosuid,size=32m`
-- Strict resource bounds (`--cpus`, `--memory`, `--memory-swap`, `--pids-limit`, `--ulimit nofile=64:64`)
-- Bounded execution/compile timeouts, combined stdout/stderr cap (`1 MB` default), source size (`100 KB` default), stdin (`32 KB` default), and path-sanitized output
-- Host environment scrubbing (`scrubHostSecrets`) strips `MONGODB_URI`, `JWT_SECRET`, `REDIS_PASSWORD`, etc. from container CLI subprocesses
-- Parent temp execution directory (`0711` on POSIX) prevents cross-execution directory listing, and temporary directories and containers are forcefully cleaned up on completion, timeout, cancellation, or shutdown
+- API credentials (`ONLINE_COMPILER_API_KEY`) live strictly in backend environment variables — never sent to Vercel, frontend bundles, logs, or API error responses
+- Every execution request enforces JWT authentication, workspace membership verification (`WorkspaceAuthorizationService`), optional file-workspace ownership validation, and job-owner isolation
+- Explicit allowlist of verified `ExecutionLanguage` values mapped cleanly to pinned OnlineCompiler.io compiler IDs
+- Bounded request sizes (`100 KB` source, `32 KB` stdin, `128 KB` serialized payload), bounded output (`1 MB`), bounded execution time (`10s` default, max `30s`), per-user concurrency/rate limits, and a provider-wide sliding-window rate guard (`50 req/min`)
+- Blind HTTP retries are disabled on execution calls to avoid duplicate runs/quota exhaustion
+- Strict non-`http://` enforcement in `prod` (`OnlineCompilerExecutionProvider.isValidEndpointUrl`)
+
+> **Third-Party Provider Scope Note:** User source code and pre-run `stdin` are transmitted to OnlineCompiler.io's cloud execution API; never submit environment secrets, credentials, or private tokens as user code/input.
 
 ---
 
@@ -96,7 +95,7 @@ Sync Engine enforces defense-in-depth at the backend API, WebSocket/STOMP, CRDT,
 ## 9. Security Logging
 
 - Sensitive fields (passwords, complete JWTs, `MONGODB_URI`, `REDIS_PASSWORD`) are never logged.
-- `StompAuthChannelInterceptor`, `SecurityRateLimitService`, `TokenService`, `WebSocketMessageRouter`, `CodeExecutionService`, `DockerSandboxExecutor`, and `GlobalExceptionHandler` log security warnings for rejected tokens, refresh reuse, unauthorized workspace/execution access, rate-limit violations, and sandbox security probe failures.
+- `StompAuthChannelInterceptor`, `SecurityRateLimitService`, `TokenService`, `WebSocketMessageRouter`, `CodeExecutionService`, `OnlineCompilerExecutionProvider`, and `GlobalExceptionHandler` log security warnings for rejected tokens, refresh reuse, unauthorized workspace/execution access, rate-limit violations, and provider failures without logging API keys.
 
 ---
 
@@ -115,7 +114,7 @@ Sync Engine enforces defense-in-depth at the backend API, WebSocket/STOMP, CRDT,
 
 - Refresh token reuse detection and JWT validation cover issued access/refresh tokens; immediate mid-window access-token revocation on password change/logout relies on short access-token TTL (15m) plus connection re-checks on new/reconnecting sessions.
 - Rate limits in single-node mode (`app.redis.enabled=false`) are local to that backend instance; multi-instance deployments require healthy Redis for shared counters.
-- Local `docker` socket execution assumes the backend host runs Docker Engine in an appropriately isolated VM/host rather than sharing the production host kernel with untrusted containers without gVisor/Kata or rootless Docker. Inside Docker Compose, `/var/run/docker.sock` is mounted solely on the trusted `backend` service (never into user execution sandboxes) alongside a shared host-matched temp path (`/tmp/sync-engine-exec`); cloud PaaS hosts without Docker socket access should set `EXECUTION_ENABLED=false` or delegate execution to an isolated worker VM.
+- Code execution delegates to the third-party OnlineCompiler.io API over HTTPS (`EXECUTION_ENABLED=true`, `ONLINE_COMPILER_API_KEY`) and supports batch pre-run `stdin` (`input`), not interactive mid-run stdin streaming or persistent shell state.
 - `SecurityConfig` sets `X-Frame-Options: DENY` and strict API `Content-Security-Policy`; ensure your static frontend host/CDN serves matching CSP headers tuned for Monaco Editor assets (`worker-src 'self' blob:; script-src 'self'; style-src 'self' 'unsafe-inline'`).
 
 ---

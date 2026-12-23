@@ -12,12 +12,13 @@ export type ExecutionStatus =
 
 export interface ExecutionLimits {
   maxExecutionTimeMs: number
-  maxCompileTimeMs: number
+  maxCompileTimeMs?: number
   maxSourceBytes: number
   maxStdinBytes: number
   maxOutputBytes: number
-  cpus: number
-  pidsLimit: number
+  maxMemoryMb?: number
+  cpus?: number
+  pidsLimit?: number
 }
 
 export interface LanguageCapability {
@@ -35,8 +36,7 @@ export type SandboxHealthStatus =
   | 'READY'
   | 'CHECKING'
   | 'DEGRADED'
-  | 'DOCKER_UNAVAILABLE'
-  | 'EXECUTION_SERVICE_UNAVAILABLE'
+  | 'PROVIDER_UNAVAILABLE'
   | 'DISABLED'
   | 'UNAVAILABLE'
 
@@ -44,6 +44,8 @@ export interface ExecutionCapabilities {
   sandboxAvailable: boolean
   sandboxMessage: string
   sandboxStatus?: SandboxHealthStatus
+  interactiveStdinSupported?: boolean
+  provider?: string
   limits: ExecutionLimits
   languages: LanguageCapability[]
 }
@@ -162,7 +164,7 @@ export function formatExecutionStatusLabel(
     case 'CANCELLED':
       return 'Cancelled'
     case 'FAILED':
-      return 'Failed'
+      return 'Execution Failed'
     default:
       return 'Ready'
   }
@@ -174,16 +176,10 @@ export function formatSandboxStatusLabel(
   available?: boolean,
 ): string {
   if (isLoading || status === 'CHECKING') {
-    return 'Checking Docker daemon...'
+    return 'Checking'
   }
   if (status === 'READY' || (available && !status)) {
-    return 'Sandbox ready'
+    return 'Ready'
   }
-  if (status === 'DOCKER_UNAVAILABLE') {
-    return 'Docker daemon unavailable'
-  }
-  if (status === 'EXECUTION_SERVICE_UNAVAILABLE') {
-    return 'Execution service unavailable'
-  }
-  return 'Sandbox unavailable'
+  return 'Provider Unavailable'
 }

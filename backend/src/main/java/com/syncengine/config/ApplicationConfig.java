@@ -1,6 +1,7 @@
 package com.syncengine.config;
 
 import com.syncengine.execution.config.ExecutionProperties;
+import com.syncengine.execution.config.OnlineCompilerProperties;
 import com.syncengine.redis.config.RedisDistributedProperties;
 import com.syncengine.websocket.config.WebSocketProperties;
 import java.time.Clock;
@@ -18,7 +19,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 	CorsProperties.class,
 	WebSocketProperties.class,
 	RedisDistributedProperties.class,
-	ExecutionProperties.class
+	ExecutionProperties.class,
+	OnlineCompilerProperties.class
 })
 public class ApplicationConfig {
 

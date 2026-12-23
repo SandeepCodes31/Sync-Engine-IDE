@@ -28,20 +28,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_SSL_ENABLED: ${REDIS_SSL_ENABLED:-false}
       SYNC_INSTANCE_ID: ${SYNC_INSTANCE_ID:-sync-backend-1}
-      EXECUTION_ENABLED: ${EXECUTION_ENABLED:-true}
-      EXECUTION_DOCKER_BINARY: docker
-      EXECUTION_TEMP_DIR: /tmp/sync-engine-exec
-      EXECUTION_JAVA_IMAGE: ${EXECUTION_JAVA_IMAGE:-eclipse-temurin:21-jdk-alpine}
-      EXECUTION_PYTHON_IMAGE: ${EXECUTION_PYTHON_IMAGE:-python:3.12-alpine}
-      EXECUTION_CPP_IMAGE: ${EXECUTION_CPP_IMAGE:-gcc:14-bookworm}
-      EXECUTION_JAVASCRIPT_IMAGE: ${EXECUTION_JAVASCRIPT_IMAGE:-node:22-alpine}
+      ONLINE_COMPILER_ENABLED: ${ONLINE_COMPILER_ENABLED:-true}
+      ONLINE_COMPILER_BASE_URL: ${ONLINE_COMPILER_BASE_URL:-https://api.onlinecompiler.io}
+      ONLINE_COMPILER_API_KEY: ${ONLINE_COMPILER_API_KEY:-}
       METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:-local-dev-scrape-token}
-    # Explicitly bounded Docker socket + shared VM temp dir so sibling sandbox containers run safely
-    group_add:
-      - "${DOCKER_GID:-0}"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /tmp/sync-engine-exec:/tmp/sync-engine-exec
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     extra_hosts:

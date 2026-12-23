@@ -68,6 +68,7 @@ interface EditorToolbarProps {
   sandboxLoading?: boolean
   sandboxMessage?: string | null
   executionStatus?: ExecutionStatus | null
+  executionSubmitting?: boolean
   executionPanelOpen?: boolean
   onRunCode?: () => void
   onCancelExecution?: () => void
@@ -351,6 +352,7 @@ export function EditorToolbar({
   sandboxLoading = false,
   sandboxMessage = null,
   executionStatus = null,
+  executionSubmitting = false,
   executionPanelOpen = false,
   onRunCode,
   onCancelExecution,
@@ -486,7 +488,7 @@ export function EditorToolbar({
                   title={
                     sandboxAvailable && availableLanguages.length > 0
                       ? 'Select target execution runtime'
-                      : (sandboxMessage ?? 'Execution sandbox unavailable')
+                      : (sandboxMessage ?? 'Provider Unavailable')
                   }
                   className="h-8 shrink-0 rounded-md border border-border bg-surface px-2 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-50"
                 >
@@ -525,9 +527,16 @@ export function EditorToolbar({
                   <Button
                     variant="primary"
                     size="sm"
-                    leadingIcon={<Play className="h-3.5 w-3.5" />}
+                    leadingIcon={
+                      executionSubmitting ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" />
+                      )
+                    }
                     onClick={onRunCode}
                     disabled={
+                      executionSubmitting ||
                       effectiveOffline ||
                       !sandboxAvailable ||
                       !availableLanguages.some((l) => l.id === selectedExecutionLanguage)
@@ -536,14 +545,14 @@ export function EditorToolbar({
                       effectiveOffline
                         ? 'Code execution requires an online backend connection'
                         : !sandboxAvailable
-                          ? (sandboxMessage ?? 'Docker execution sandbox unavailable')
+                          ? (sandboxMessage ?? 'Provider Unavailable')
                           : !availableLanguages.some((l) => l.id === selectedExecutionLanguage)
                             ? 'Select an executable language'
-                            : 'Run active file in isolated sandbox'
+                            : 'Run active file'
                     }
                     className="shrink-0 font-semibold whitespace-nowrap shadow-sm"
                   >
-                    Run
+                    {executionSubmitting ? 'Running' : 'Run'}
                   </Button>
                 )}
               </div>

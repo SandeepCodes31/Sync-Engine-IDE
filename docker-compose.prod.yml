@@ -25,16 +25,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set when Redis enabled}
       REDIS_SSL_ENABLED: ${REDIS_SSL_ENABLED:-false}
       SYNC_INSTANCE_ID: ${SYNC_INSTANCE_ID:-sync-prod-1}
-      EXECUTION_ENABLED: ${EXECUTION_ENABLED:-true}
-      EXECUTION_MODE: ${EXECUTION_MODE:-local}
-      EXECUTION_DOCKER_BINARY: docker
-      EXECUTION_TEMP_DIR: /tmp/sync-engine-exec
+      ONLINE_COMPILER_ENABLED: ${ONLINE_COMPILER_ENABLED:-true}
+      ONLINE_COMPILER_BASE_URL: ${ONLINE_COMPILER_BASE_URL:-https://api.onlinecompiler.io}
+      ONLINE_COMPILER_API_KEY: ${ONLINE_COMPILER_API_KEY:-}
       METRICS_SCRAPE_TOKEN: ${METRICS_SCRAPE_TOKEN:?METRICS_SCRAPE_TOKEN must be set}
-    group_add:
-      - "${DOCKER_GID:-0}"
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /tmp/sync-engine-exec:/tmp/sync-engine-exec
     # Not published directly to host in prod; reachable only via proxy and internal sync-net
     expose:
       - "8080"

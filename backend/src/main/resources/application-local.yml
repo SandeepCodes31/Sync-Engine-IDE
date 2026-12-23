@@ -19,7 +19,10 @@ app:
     enabled: ${REDIS_ENABLED:false}
   execution:
     enabled: ${EXECUTION_ENABLED:true}
-    dev-diagnostics: ${EXECUTION_DEV_DIAGNOSTICS:true}
+    online-compiler:
+      enabled: ${ONLINE_COMPILER_ENABLED:true}
+      base-url: ${ONLINE_COMPILER_BASE_URL:https://api.onlinecompiler.io}
+      api-key: ${ONLINE_COMPILER_API_KEY:}
 
 logging:
   level:

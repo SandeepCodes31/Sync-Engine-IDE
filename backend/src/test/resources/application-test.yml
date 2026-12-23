@@ -34,28 +34,22 @@ app:
     publish-timeout-ms: 2000
   execution:
     enabled: true
-    dev-diagnostics: false
-    docker-binary: docker
-    temp-base-dir: ""
     max-concurrent-executions: 4
     max-queued-executions: 12
     max-pending-per-user: 4
     rate-limit-window-seconds: 60
     max-submissions-per-window: 50
-    default-timeout-ms: 5000
-    compile-timeout-ms: 10000
-    interactive-timeout-ms: 60000
     max-source-bytes: 102400
     max-stdin-bytes: 32768
     max-output-bytes: 1048576
-    cpus: 1.0
-    pids-limit: 32
     capability-cache-ms: 1000
-    java-image: eclipse-temurin:21-jdk-alpine
-    java-memory-mb: 256
-    python-image: python:3.12-alpine
-    python-memory-mb: 128
-    cpp-image: gcc:14-bookworm
-    cpp-memory-mb: 256
-    javascript-image: node:22-alpine
-    javascript-memory-mb: 128
+    online-compiler:
+      enabled: true
+      base-url: https://api.onlinecompiler.io
+      api-key: test-onlinecompiler-api-key
+      connect-timeout-ms: 5000
+      response-timeout-ms: 10000
+      time-limit-seconds: 10
+      memory-limit-mb: 512
+      max-request-size-bytes: 131072
+      rate-limit-per-minute: 100

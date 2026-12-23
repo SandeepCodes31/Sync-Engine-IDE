@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -20,11 +20,15 @@ import com.syncengine.constants.ApiConstants;
 import com.syncengine.crdt.model.CrdtOperation;
 import com.syncengine.crdt.model.ElementId;
 import com.syncengine.execution.config.ExecutionProperties;
-import com.syncengine.execution.sandbox.DockerSandboxExecutor;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionResult;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionSpec;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxProbeResult;
+import com.syncengine.execution.config.OnlineCompilerProperties;
+import com.syncengine.execution.exception.ExecutionProviderException;
+import com.syncengine.execution.model.ExecutionLanguage;
+import com.syncengine.execution.model.ExecutionStatus;
+import com.syncengine.execution.service.ExecutionProvider;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionRequest;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionResult;
+import com.syncengine.execution.service.ExecutionProvider.ProviderStatus;
+import com.syncengine.execution.service.OnlineCompilerExecutionProvider;
 import com.syncengine.model.User;
 import com.syncengine.model.Workspace;
 import com.syncengine.model.WorkspaceFile;
@@ -39,7 +43,7 @@ import com.syncengine.websocket.protocol.WsMessageType;
 import io.jsonwebtoken.Jwts;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -124,7 +128,7 @@ class Phase18SecurityHardeningTest {
 	private ObjectMapper objectMapper;
 
 	@MockitoBean
-	private SandboxCommandExecutor sandboxCommandExecutor;
+	private ExecutionProvider executionProvider;
 
 	private MockMvc mockMvc;
 	private WebSocketStompClient stompClient;
@@ -192,10 +196,11 @@ class Phase18SecurityHardeningTest {
 		ownerJwt = jwtService.generateAccessToken(owner);
 		outsiderJwt = jwtService.generateAccessToken(outsider);
 
-		when(sandboxCommandExecutor.probe(any(), anySet()))
-				.thenReturn(new SandboxProbeResult(true, "Ready", Set.of("python:3.12-alpine", "eclipse-temurin:21-jdk-alpine")));
-		when(sandboxCommandExecutor.executeCommand(any()))
-				.thenReturn(new ContainerExecutionResult(0, "ok", "", 5L, false, false, false, false, null));
+		when(executionProvider.providerId()).thenReturn("onlinecompiler");
+		when(executionProvider.checkHealth(anyBoolean()))
+				.thenReturn(new ProviderStatus(true, "READY", "Ready", Set.of("python", "java"), false, "onlinecompiler"));
+		when(executionProvider.execute(any()))
+				.thenReturn(new ProviderExecutionResult(ExecutionStatus.COMPLETED, "ok", "", "", 0, 5L, false, false, null));
 	}
 
 	@AfterEach
@@ -464,50 +469,29 @@ class Phase18SecurityHardeningTest {
 	}
 
 	@Test
-	void dockerSandboxEnforcesIpcUlimitNonRootAndRejectsInvalidRefs() {
-		ExecutionProperties props = new ExecutionProperties(
-				true, "docker", "", 4, 12, 2, 60, 20, 5000L, 10000L, 60000L,
-				102400, 32768, 1048576, 1.0, 32, 1000L,
-				"eclipse-temurin:21-jdk-alpine", 256,
-				"python:3.12-alpine", 128,
-				"gcc:14-bookworm", 256,
-				"node:22-alpine", 128);
-		DockerSandboxExecutor executor = new DockerSandboxExecutor(props);
+	void onlineCompilerProviderEnforcesHttpsInProdAndNeverLeaksApiKeys() {
+		ExecutionProperties execProps = new ExecutionProperties(
+				true, 4, 12, 2, 60, 20, 102400, 32768, 1048576, 60000L);
+		OnlineCompilerProperties insecureProdProps = new OnlineCompilerProperties(
+				true, "http://api.onlinecompiler.io", "super-secret-token-1234",
+				5000L, 10000L, 10, 512, 131072, 50);
+		org.springframework.mock.env.MockEnvironment prodEnv = new org.springframework.mock.env.MockEnvironment();
+		prodEnv.setActiveProfiles("prod");
 
-		ContainerExecutionSpec validSpec = new ContainerExecutionSpec(
+		OnlineCompilerExecutionProvider provider = new OnlineCompilerExecutionProvider(
+				execProps, insecureProdProps, prodEnv, objectMapper, Clock.systemUTC());
+		assertThat(provider.checkHealth(true).available()).isFalse();
+		assertThatThrownBy(() -> provider.execute(new ProviderExecutionRequest(
 				"0123456789abcdef0123456789abcdef",
-				"sync-exec-run-0123",
-				"python:3.12-alpine",
-				Path.of(".").toAbsolutePath().normalize(),
-				List.of("python3", "-I", "/work/main.py"),
-				new byte[0],
-				5000L,
-				128,
-				1.0,
-				32,
-				1048576,
-				false);
-		List<String> cmd = executor.buildHardenedDockerCommand(validSpec);
-		assertThat(cmd).containsSequence("--ipc", "none");
-		assertThat(cmd).containsSequence("--ulimit", "nofile=64:64");
-		assertThat(cmd).containsSequence("--network", "none");
-		assertThat(cmd).contains("--read-only");
-
-		ContainerExecutionSpec badImage = new ContainerExecutionSpec(
-				"0123456789abcdef0123456789abcdef",
-				"sync-exec-run-0123",
-				"evil/image --privileged",
-				Path.of(".").toAbsolutePath().normalize(),
-				List.of("sh"),
-				new byte[0],
-				5000L,
-				128,
-				1.0,
-				32,
-				1048576,
-				false);
-		assertThatThrownBy(() -> executor.buildHardenedDockerCommand(badImage))
-				.isInstanceOf(IllegalArgumentException.class);
+				ExecutionLanguage.PYTHON,
+				"python-3.14",
+				"print(1)",
+				"",
+				10,
+				256,
+				false)))
+				.isInstanceOf(ExecutionProviderException.class)
+				.satisfies(ex -> assertThat(ex.getMessage()).doesNotContain("super-secret-token-1234"));
 	}
 
 	private static WsEnvelope awaitType(BlockingQueue<WsEnvelope> inbox, WsMessageType type)

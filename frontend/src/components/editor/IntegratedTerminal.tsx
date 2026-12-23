@@ -19,6 +19,7 @@ interface IntegratedTerminalProps {
   fontSize?: number
   autoScroll: boolean
   isProcessRunning: boolean
+  interactiveStdinSupported?: boolean
   promptLabel?: string
   onSendStdinLine: (line: string, eof?: boolean) => void
   onInterruptProcess: () => void
@@ -44,6 +45,7 @@ export function IntegratedTerminal({
   fontSize: fontSizeProp,
   autoScroll,
   isProcessRunning,
+  interactiveStdinSupported = false,
   promptLabel = 'syncengine:/$ ',
   onSendStdinLine,
   onInterruptProcess,
@@ -463,12 +465,14 @@ export function IntegratedTerminal({
           onKeyDown={handleFallbackKeyDown}
           placeholder={
             isProcessRunning
-              ? 'Type program input and press Enter (Up/Down idle history)...'
+              ? interactiveStdinSupported
+                ? 'Type program input and press Enter (Up/Down idle history)...'
+                : 'Running with pre-supplied stdin (interactive mid-run input unsupported)...'
               : 'Enter command (help, ls, cd, mkdir, touch, node, python, javac, g++, run)...'
           }
           className="min-w-0 flex-1 bg-transparent font-mono text-xs text-ink placeholder:text-ink-subtle focus:outline-none"
         />
-        {isProcessRunning && (
+        {isProcessRunning && interactiveStdinSupported && (
           <button
             type="button"
             onClick={() => onSendStdinLine('', true)}

@@ -174,23 +174,25 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     let pollStep = 0
     const submittedHolder: {
       payload: Record<string, unknown> | null
-      lastStdinChunk: Record<string, unknown> | null
-    } = { payload: null, lastStdinChunk: null }
+      submitCount: number
+    } = { payload: null, submitCount: 0 }
     let cancelCalled = false
 
     const makeCaps = (available: boolean): ExecutionCapabilities => ({
       sandboxAvailable: available,
+      sandboxStatus: available ? 'READY' : 'PROVIDER_UNAVAILABLE',
       sandboxMessage: available
-        ? 'Isolated Docker execution sandbox is ready.'
-        : 'Docker execution sandbox is unavailable.',
+        ? 'OnlineCompiler execution provider is ready.'
+        : 'Code execution provider is unavailable.',
+      interactiveStdinSupported: false,
+      provider: 'onlinecompiler',
       limits: {
-        maxExecutionTimeMs: 5000,
+        maxExecutionTimeMs: 10000,
         maxCompileTimeMs: 10000,
         maxSourceBytes: 102400,
         maxStdinBytes: 32768,
         maxOutputBytes: 1048576,
-        cpus: 1.0,
-        pidsLimit: 32,
+        maxMemoryMb: 512,
       },
       languages: [
         {
@@ -200,8 +202,8 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
           compiles: true,
           stdinSupported: true,
           available,
-          memoryLimitMb: 256,
-          unavailableReason: available ? null : 'Docker unavailable',
+          memoryLimitMb: 512,
+          unavailableReason: available ? null : 'Provider unavailable',
         },
         {
           id: 'python',
@@ -210,8 +212,8 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
           compiles: false,
           stdinSupported: true,
           available,
-          memoryLimitMb: 128,
-          unavailableReason: available ? null : 'Docker unavailable',
+          memoryLimitMb: 256,
+          unavailableReason: available ? null : 'Provider unavailable',
         },
       ],
     })
@@ -224,14 +226,10 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
       if (url.includes('/executions/history')) {
         return jsonResponse({ data: [] })
       }
-      if (url.endsWith('/executions/exec-1/stdin') && init?.method === 'POST') {
-        const parsedStdin = JSON.parse(String(init.body)) as Record<string, unknown>
-        submittedHolder.lastStdinChunk = parsedStdin
-        return jsonResponse({ data: { accepted: true } })
-      }
       if (url.endsWith('/executions') && init?.method === 'POST') {
         const parsed = JSON.parse(String(init.body)) as Record<string, unknown>
         submittedHolder.payload = parsed
+        submittedHolder.submitCount += 1
         pollStep = 0
         const queued: ExecutionResult = {
           executionId: 'exec-1',
@@ -576,7 +574,9 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     expect(screen.getByRole('tab', { name: /Terminal/i })).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: /History/i })).toBeInTheDocument()
 
-    // 1. Run -> Interactive mode enabled, stdout streamed directly into integrated terminal
+    // 1. Pre-run stdin entered in terminal stdin box, Run submits it with interactive=false, stdout appears
+    const stdinBox = screen.getByTestId('execution-stdin-input')
+    await user.type(stdinBox, '10\n20')
     await user.click(screen.getByRole('button', { name: 'Run' }))
     await waitFor(
       () =>
@@ -584,13 +584,15 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
       { timeout: 5000 },
     )
     expect(await screen.findByText('Completed')).toBeInTheDocument()
-    expect(submittedHolder.payload?.interactive).toBe(true)
+    expect(submittedHolder.payload?.interactive).toBe(false)
+    expect(submittedHolder.payload?.stdin).toBe('10\n20')
     expect(submittedHolder.payload?.sourceCode).toBe('public class Main { /* java */ }')
 
-    // 2. Switching to notes.py isolates per-file execution state
+    // 2. Switching to notes.py isolates per-file execution & stdin state
     await user.click(screen.getByRole('button', { name: 'notes.py' }))
     await waitFor(() => expect((screen.getByLabelText('Execution language') as HTMLSelectElement).value).toBe('python'))
     expect(screen.queryByText('Completed')).not.toBeInTheDocument()
+    expect((screen.getByTestId('execution-stdin-input') as HTMLTextAreaElement).value).toBe('')
 
     // Switch back to Main.java & test compilation error -> Problems tab
     await user.click(screen.getByRole('button', { name: 'Main.java' }))
@@ -612,37 +614,35 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     await user.click(screen.getByRole('button', { name: 'Run' }))
     expect(await screen.findByText('Timed Out')).toBeInTheDocument()
 
-    // 5. Interactive running process: type interactive stdin & cancel via Stop button
+    // 5. Running state prevents duplicate requests and Stop cancels cleanly
     scenario = 'cancellable'
+    const countBefore = submittedHolder.submitCount
     await user.click(screen.getByRole('button', { name: 'Run' }))
     const stopBtn = await screen.findByRole('button', { name: 'Stop' })
-    const stdinInput = screen.getByLabelText('Terminal standard input')
-    await user.type(stdinInput, 'Sandeep{enter}')
-    await waitFor(() =>
-      expect(submittedHolder.lastStdinChunk).toEqual({ input: 'Sandeep\n', eof: false }),
-    )
+    expect(submittedHolder.submitCount).toBe(countBefore + 1)
     await user.click(stopBtn)
     await waitFor(() => expect(cancelCalled).toBe(true))
     expect(await screen.findByText('Cancelled')).toBeInTheDocument()
   }, 25000)
 
-  it('disables Run and warns when execution sandbox is unavailable', async () => {
+  it('disables Run and shows Provider Unavailable without Docker sandbox UI when provider is unavailable', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
       if (url.includes('/executions/capabilities')) {
         return jsonResponse({
           data: {
             sandboxAvailable: false,
-            sandboxStatus: 'DOCKER_UNAVAILABLE',
-            sandboxMessage: 'Docker execution sandbox is unavailable. Start Docker Desktop and retry.',
+            sandboxStatus: 'PROVIDER_UNAVAILABLE',
+            sandboxMessage: 'Code execution provider API key is not configured on the backend.',
+            interactiveStdinSupported: false,
+            provider: 'onlinecompiler',
             limits: {
-              maxExecutionTimeMs: 5000,
+              maxExecutionTimeMs: 10000,
               maxCompileTimeMs: 10000,
               maxSourceBytes: 102400,
               maxStdinBytes: 32768,
               maxOutputBytes: 1048576,
-              cpus: 1.0,
-              pidsLimit: 32,
+              maxMemoryMb: 512,
             },
             languages: [
               {
@@ -652,8 +652,8 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
                 compiles: true,
                 stdinSupported: true,
                 available: false,
-                memoryLimitMb: 256,
-                unavailableReason: 'Docker unavailable',
+                memoryLimitMb: 512,
+                unavailableReason: 'Provider unavailable',
               },
             ],
           },
@@ -731,8 +731,8 @@ describe('Phase 16 Code Execution Engine Frontend UI', () => {
     const runBtn = await screen.findByRole('button', { name: 'Run' })
     expect(runBtn).toBeDisabled()
     await user.click(screen.getByRole('button', { name: 'Terminal' }))
-    expect(await screen.findByText(/Docker execution sandbox is unavailable/i)).toBeInTheDocument()
-    expect(screen.getByTestId('sandbox-readiness-badge')).toHaveTextContent('Docker daemon unavailable')
-    expect(screen.getByRole('button', { name: 'Recheck sandbox' })).toBeInTheDocument()
+    expect(screen.getByTestId('execution-status-badge')).toHaveTextContent('Provider Unavailable')
+    expect(screen.queryByRole('button', { name: 'Recheck sandbox' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Docker/i)).not.toBeInTheDocument()
   }, 15000)
 })

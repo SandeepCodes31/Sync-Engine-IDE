@@ -2,7 +2,7 @@ package com.syncengine.performance;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anySet;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -30,10 +30,11 @@ import com.syncengine.crdt.model.CrdtOperation;
 import com.syncengine.crdt.model.ElementId;
 import com.syncengine.crdt.serializer.DocumentSerializer;
 import com.syncengine.crdt.service.CrdtDocumentSession;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionResult;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.ContainerExecutionSpec;
-import com.syncengine.execution.sandbox.SandboxCommandExecutor.SandboxProbeResult;
+import com.syncengine.execution.model.ExecutionStatus;
+import com.syncengine.execution.service.ExecutionProvider;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionRequest;
+import com.syncengine.execution.service.ExecutionProvider.ProviderExecutionResult;
+import com.syncengine.execution.service.ExecutionProvider.ProviderStatus;
 import com.syncengine.model.User;
 import com.syncengine.model.Workspace;
 import com.syncengine.model.WorkspaceFile;
@@ -125,11 +126,8 @@ import tools.jackson.databind.ObjectMapper;
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class Phase19PerformanceBenchmarkTest {
 
-	private static final Set<String> ALL_IMAGES = Set.of(
-			"eclipse-temurin:21-jdk-alpine",
-			"python:3.12-alpine",
-			"gcc:14-bookworm",
-			"node:22-alpine");
+	private static final Set<String> ALL_LANG_IDS = Set.of(
+			"java", "python", "c", "cpp", "javascript", "typescript", "go", "csharp", "php", "ruby", "rust");
 
 	@LocalServerPort
 	private int port;
@@ -195,7 +193,7 @@ class Phase19PerformanceBenchmarkTest {
 	private ObjectMapper objectMapper;
 
 	@MockitoBean
-	private SandboxCommandExecutor sandboxCommandExecutor;
+	private ExecutionProvider executionProvider;
 
 	private MockMvc mockMvc;
 	private WebSocketStompClient stompClient;
@@ -270,27 +268,24 @@ class Phase19PerformanceBenchmarkTest {
 		stompClient.setInboundMessageSizeLimit(4 * 1024 * 1024);
 		stompClient.setMessageConverter(new JacksonJsonMessageConverter());
 
-		when(sandboxCommandExecutor.probe(any(), anySet()))
-				.thenReturn(new SandboxProbeResult(true, "Simulated sandbox ready", ALL_IMAGES));
+		when(executionProvider.providerId()).thenReturn("onlinecompiler");
+		when(executionProvider.checkHealth(anyBoolean()))
+				.thenReturn(new ProviderStatus(true, "READY", "Simulated provider ready", ALL_LANG_IDS, false, "onlinecompiler"));
 		doAnswer(inv -> {
-			ContainerExecutionSpec spec = inv.getArgument(0);
+			ProviderExecutionRequest req = inv.getArgument(0);
 			Thread.sleep(25);
-			String first = spec.command().isEmpty() ? "" : spec.command().get(0);
-			if ("javac".equals(first) || "g++".equals(first)) {
-				return new ContainerExecutionResult(0, "", "", 25L, false, false, false, false, null);
-			}
-			String in = new String(spec.stdinBytes(), StandardCharsets.UTF_8).trim();
-			return new ContainerExecutionResult(
-					0,
+			String in = req.stdin() != null ? req.stdin().trim() : "";
+			return new ProviderExecutionResult(
+					ExecutionStatus.COMPLETED,
 					in.isEmpty() ? "OK\n" : in + "\n",
 					"",
+					"",
+					0,
 					25L,
 					false,
 					false,
-					false,
-					false,
 					null);
-		}).when(sandboxCommandExecutor).executeCommand(any(ContainerExecutionSpec.class));
+		}).when(executionProvider).execute(any(ProviderExecutionRequest.class));
 	}
 
 	@AfterEach

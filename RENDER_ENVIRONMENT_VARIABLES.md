@@ -122,36 +122,27 @@ This document is derived from a source-level audit of the Sync Engine Spring Boo
 | `APP_REVISIONS_MAX_INTERVAL_MS` | Revision forced checkpoint interval (ms) | No | `45000` | Leave default | No | `DocumentRevisionService.java:101` | Optional `@Value` override. |
 | `APP_REVISIONS_FLUSH_INTERVAL_MS` | Revision flush scheduler interval (ms) | No | `3000` | Leave default | No | `DocumentRevisionService.java:304` | Optional `@Value` override. |
 
-### J. Code Execution and Sandbox
+### J. Code Execution Provider (OnlineCompiler.io)
 
 | Variable Name | Purpose | Required? | Default Value | Production (Render) Value | Secret? | Source | Notes |
 |---|---|---|---|---|---|---|---|
-| `EXECUTION_ENABLED` | Enables/disables Docker sandbox execution (`app.execution.enabled`) | Conditional (Yes on Render) | `true` | **`false`** | No | `application.yml:89`, `application-prod.yml:37`, `ExecutionSandboxHealthIndicator.java:31` | **CRITICAL:** Render Web Services lack `/var/run/docker.sock`. Setting `false` cleanly reports execution unavailable without `docker info` errors. |
-| `EXECUTION_DEV_DIAGNOSTICS` | Execution debug container logging | No | `true` (base) / `false` (`prod`) | `false` | No | `application.yml:90`, `application-prod.yml:38`, `DockerSandboxExecutor.java:59-64` | Forced `false` in Java whenever `prod` profile is active. |
-| `EXECUTION_DOCKER_BINARY` | Docker CLI executable name/path | No | `docker` | `docker` (unused when disabled) | No | `application.yml:91`, `ExecutionProperties.java:17` | `@NotBlank` required even when disabled. |
-| `EXECUTION_TEMP_DIR` | Staging directory for execution temp files | No | `""` (base) / `/tmp/sync-engine-exec` (`prod` & `Dockerfile`) | `/tmp/sync-engine-exec` | No | `application.yml:92`, `application-prod.yml:39`, `backend/Dockerfile:29` | Exists inside image with mode `0711`. |
-| `EXECUTION_MAX_CONCURRENT` | Execution threadpool worker count | No | `4` | Leave default | No | `application.yml:93`, `ExecutionProperties.java:19` | Min `1`. |
-| `EXECUTION_MAX_QUEUED` | Execution queue capacity | No | `12` | Leave default | No | `application.yml:94`, `ExecutionProperties.java:20` | Min `1`. |
-| `EXECUTION_MAX_PENDING_PER_USER` | Max pending jobs per user | No | `2` | Leave default | No | `application.yml:95`, `ExecutionProperties.java:21` | Min `1`. |
-| `EXECUTION_RATE_LIMIT_WINDOW_SECONDS` | Execution submission rate window (s) | No | `60` | Leave default | No | `application.yml:96`, `ExecutionProperties.java:22` | Min `1`. |
-| `EXECUTION_MAX_SUBMISSIONS_PER_WINDOW` | Max execution submissions/window | No | `20` | Leave default | No | `application.yml:97`, `ExecutionProperties.java:23` | Min `1`. |
-| `EXECUTION_TIMEOUT_MS` | Default execution timeout (ms) | No | `5000` | Leave default | No | `application.yml:98`, `ExecutionProperties.java:24` | Min `500`. |
-| `EXECUTION_COMPILE_TIMEOUT_MS` | Compilation timeout (ms) | No | `10000` | Leave default | No | `application.yml:99`, `ExecutionProperties.java:25` | Min `1000`. |
-| `EXECUTION_INTERACTIVE_TIMEOUT_MS` | Interactive stdin timeout (ms) | No | `60000` | Leave default | No | `application.yml:100`, `ExecutionProperties.java:26` | Min `1000`. |
-| `EXECUTION_MAX_SOURCE_BYTES` | Max source payload bytes | No | `102400` | Leave default | No | `application.yml:101`, `ExecutionProperties.java:27` | Min `1024`. |
-| `EXECUTION_MAX_STDIN_BYTES` | Max stdin payload bytes | No | `32768` | Leave default | No | `application.yml:102`, `ExecutionProperties.java:28` | Min `1024`. |
-| `EXECUTION_MAX_OUTPUT_BYTES` | Max output capture bytes | No | `1048576` | Leave default | No | `application.yml:103`, `ExecutionProperties.java:29` | Min `4096`. |
-| `EXECUTION_CPUS` | Container `--cpus` quota | No | `1.0` | Leave default | No | `application.yml:104`, `ExecutionProperties.java:30` | Min `0.1`. |
-| `EXECUTION_PIDS_LIMIT` | Container `--pids-limit` | No | `32` | Leave default | No | `application.yml:105`, `ExecutionProperties.java:31` | Min `4`. |
-| `EXECUTION_CAPABILITY_CACHE_MS` | Sandbox probe cache duration (ms) | No | `10000` | Leave default | No | `application.yml:106`, `ExecutionProperties.java:32` | Min `1000`. |
-| `EXECUTION_JAVA_IMAGE` | Java container image tag | No | `eclipse-temurin:21-jdk-alpine` | Leave default | No | `application.yml:107`, `ExecutionProperties.java:33` | `@NotBlank` required. |
-| `EXECUTION_JAVA_MEMORY_MB` | Java container RAM limit (MB) | No | `256` | Leave default | No | `application.yml:108`, `ExecutionProperties.java:34` | Min `64`. |
-| `EXECUTION_PYTHON_IMAGE` | Python container image tag | No | `python:3.12-alpine` | Leave default | No | `application.yml:109`, `ExecutionProperties.java:35` | `@NotBlank` required. |
-| `EXECUTION_PYTHON_MEMORY_MB` | Python container RAM limit (MB) | No | `128` | Leave default | No | `application.yml:110`, `ExecutionProperties.java:36` | Min `32`. |
-| `EXECUTION_CPP_IMAGE` | C/C++ container image tag | No | `gcc:14-bookworm` | Leave default | No | `application.yml:111`, `ExecutionProperties.java:37` | `@NotBlank` required. |
-| `EXECUTION_CPP_MEMORY_MB` | C/C++ container RAM limit (MB) | No | `256` | Leave default | No | `application.yml:112`, `ExecutionProperties.java:38` | Min `64`. |
-| `EXECUTION_JAVASCRIPT_IMAGE` | Node.js container image tag | No | `node:22-alpine` | Leave default | No | `application.yml:113`, `ExecutionProperties.java:39` | `@NotBlank` required. |
-| `EXECUTION_JAVASCRIPT_MEMORY_MB` | Node.js container RAM limit (MB) | No | `128` | Leave default | No | `application.yml:114`, `ExecutionProperties.java:40` | Min `32`. |
+| `EXECUTION_ENABLED` | Master toggle for execution orchestration (`app.execution.enabled`) | Conditional | `true` | **`true`** (when `ONLINE_COMPILER_API_KEY` is set) | No | `application.yml`, `application-prod.yml` | Disables code execution cleanly when `false`. |
+| `ONLINE_COMPILER_ENABLED` | Enables `OnlineCompilerExecutionProvider` (`app.execution.online-compiler.enabled`) | Conditional | `true` | **`true`** | No | `OnlineCompilerProperties.java` | Must be paired with `ONLINE_COMPILER_API_KEY`. |
+| `ONLINE_COMPILER_BASE_URL` | OnlineCompiler.io API base URL (`https://` required in `prod`) | No | `https://api.onlinecompiler.io` | `https://api.onlinecompiler.io` | No | `OnlineCompilerProperties.java` | Non-HTTPS URLs rejected in `prod`. |
+| `ONLINE_COMPILER_API_KEY` | Private API key passed in `Authorization` header to `POST /api/run-code-sync/` | **Yes** (when enabled) | `""` | **Required in Render** | **Yes** | `OnlineCompilerProperties.java` | **NEVER set in Vercel / frontend!** |
+| `ONLINE_COMPILER_CONNECT_TIMEOUT` | HTTP connect timeout (ms) | No | `5000` | `5000` | No | `OnlineCompilerProperties.java` | Min `500` ms. |
+| `ONLINE_COMPILER_RESPONSE_TIMEOUT` | HTTP read timeout (ms) | No | `35000` | `35000` | No | `OnlineCompilerProperties.java` | Exceeds max execution time (`30s`). |
+| `ONLINE_COMPILER_TIME_LIMIT_SECONDS` | Per-run `time_limit` sent to provider (s) | No | `10` | `10` | No | `OnlineCompilerProperties.java` | Bounded `1..30` seconds (Free tier cap `30s`). |
+| `ONLINE_COMPILER_MEMORY_LIMIT_MB` | Per-run `memory_limit` cap (MB) | No | `512` | `512` | No | `OnlineCompilerProperties.java` | Bounded `16..512` MB (Free tier cap `512` MB). |
+| `ONLINE_COMPILER_MAX_REQUEST_SIZE` | Max encoded JSON payload bytes sent to provider | No | `131072` | `131072` | No | `OnlineCompilerProperties.java` | Prevents oversized payloads. |
+| `ONLINE_COMPILER_RATE_LIMIT` | Global backend provider req/min ceiling | No | `50` | `50` | No | `OnlineCompilerProperties.java` | Protects OnlineCompiler Free tier (`60` req/min). |
+| `EXECUTION_MAX_CONCURRENT` | Execution threadpool worker count | No | `4` | `4` | No | `ExecutionProperties.java` | Matches OnlineCompiler Free tier (`4` concurrent runs). |
+| `EXECUTION_MAX_QUEUED` | Execution queue capacity | No | `12` | `12` | No | `ExecutionProperties.java` | Min `1`. |
+| `EXECUTION_MAX_PENDING_PER_USER` | Max pending jobs per user | No | `2` | `2` | No | `ExecutionProperties.java` | Min `1`. |
+| `EXECUTION_MAX_SOURCE_BYTES` | Max source payload bytes | No | `102400` | `102400` | No | `ExecutionProperties.java` | Min `1024`. |
+| `EXECUTION_MAX_STDIN_BYTES` | Max pre-run stdin payload bytes | No | `32768` | `32768` | No | `ExecutionProperties.java` | Min `1024`. |
+| `EXECUTION_MAX_OUTPUT_BYTES` | Max output capture bytes | No | `1048576` | `1048576` | No | `ExecutionProperties.java` | Min `4096`. |
+| `EXECUTION_CAPABILITY_CACHE_MS` | Provider health cache duration (ms) | No | `60000` | `60000` | No | `ExecutionProperties.java` | Avoids probing `/api/compilers/` on every UI load. |
 
 ### K. Email and Notifications
 - **None.** `spring-boot-starter-mail` and SMTP properties are not present in `backend/pom.xml` or Java configuration. Notifications are delivered in-app via MongoDB (`notifications`), WebSocket/STOMP, and Redis Pub/Sub.
@@ -204,7 +195,10 @@ REDIS_USERNAME=default
 REDIS_PASSWORD=<YOUR_REDIS_PASSWORD>
 REDIS_SSL_ENABLED=false
 
-EXECUTION_ENABLED=false
+EXECUTION_ENABLED=true
+ONLINE_COMPILER_ENABLED=true
+ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io
+ONLINE_COMPILER_API_KEY=<YOUR_ONLINECOMPILER_API_KEY>
 ```
 
 ### Variable-by-Variable Guidance for Render
@@ -231,8 +225,8 @@ EXECUTION_ENABLED=false
 10. **`REDIS_HOST`**, **`REDIS_PORT`**, **`REDIS_USERNAME`**, **`REDIS_PASSWORD`**, **`REDIS_SSL_ENABLED`** *(Mandatory when `REDIS_ENABLED=true`)*
     - Obtain from: **Redis Cloud Console -> Database -> Configuration / Public endpoint**.
     - Note for this project's tested Redis Cloud DB: `REDIS_PORT=15939`, `REDIS_USERNAME=default`, `REDIS_SSL_ENABLED=false` (non-TLS endpoint verified with `PONG`). Use `true` only if your Redis Cloud subscription enforces TLS on a TLS port. | `REDIS_PASSWORD` is **SECRET**.
-11. **`EXECUTION_ENABLED=false`** *(Mandatory on Render Web Service)*
-    - Value: `false` | Secret: No | Disables Docker sandbox execution gracefully on Render without false daemon timeout failures or weakening sandbox security.
+11. **`EXECUTION_ENABLED=true`** + **`ONLINE_COMPILER_API_KEY`** *(Required for Code Execution on Render)*
+    - Value: `EXECUTION_ENABLED=true`, `ONLINE_COMPILER_ENABLED=true`, `ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io`, `ONLINE_COMPILER_API_KEY=<YOUR_KEY>` | `ONLINE_COMPILER_API_KEY` is **SECRET** (keep strictly in Render backend env, never in Vercel). If omitted, execution cleanly reports `Provider Unavailable` while Render health readiness remains `UP`.
 
 ### Optional Variables (Add Only If Overriding Defaults)
 
@@ -294,9 +288,9 @@ Use one unique 48-byte (`64`-char Base64) value for **`JWT_SECRET`**, and a diff
 - **WebSocket (`WebSocketConfig.java`):** Endpoint `/ws` uses `setAllowedOrigins(corsProperties.allowedOrigins())`; frontend `apiConfig.ts` automatically resolves `wss://<backend-host>/ws` from `VITE_API_BASE_URL` or `VITE_WS_URL`.
 
 ### E. Code Execution on Render
-- Render Web Services **cannot mount `/var/run/docker.sock`** and do not allow privileged container-in-container execution.
-- `ExecutionSandboxHealthIndicator` explicitly checks `!properties.enabled()` (`EXECUTION_ENABLED=false`) and returns `Health.up()` with `"available": false, "statusMessage": "Execution engine disabled by configuration"`.
-- Keep `EXECUTION_ENABLED=false` on Render Web Service; for full Docker code execution (`Java`, `Python`, `C++`, `JavaScript`), host the backend (or a dedicated sandbox worker) on a Linux VPS / EC2 / GCE VM with Docker Engine installed (`docker-compose.prod.yml`).
+- Code execution uses **OnlineCompiler.io** over HTTPS (`OnlineCompilerExecutionProvider`), eliminating any dependency on `/var/run/docker.sock` or external Docker runner VMs on Render.
+- Set `ONLINE_COMPILER_API_KEY` in **Render Dashboard -> Environment** (never in Vercel). Supported runtimes: Java (`openjdk-25`), Python (`python-3.14`), C (`gcc-15`), C++ (`g++-15`), JavaScript (`nodejs-24`), TypeScript (`typescript-deno`), Go (`go-1.26`), C# (`dotnet-csharp-10`), PHP (`php-8.5`), Ruby (`ruby-4.0`), and Rust (`rust-1.93`).
+- If `ONLINE_COMPILER_API_KEY` is missing or invalid, `ExecutionSandboxHealthIndicator` marks `executionSandbox` as non-fatal `DEGRADED` while `/actuator/health/readiness` stays `200 UP` so collaboration continues working normally.
 
 ### F. Render Health Check Path (Phase 5)
 - `SecurityConfig.java:112-115` permits unauthenticated GET requests to `/actuator/health`, `/actuator/health/**`, `/actuator/info`, and `/api/v1/system/status`.
@@ -335,4 +329,4 @@ Use one unique 48-byte (`64`-char Base64) value for **`JWT_SECRET`**, and a diff
 2. `GET https://<render-backend>.onrender.com/api/v1/system/status` -> HTTP `200`, `"success": true`.
 3. Register / Login from Vercel frontend (`https://<your-app>.vercel.app`), verify `POST /api/v1/auth/refresh` succeeds after browser refresh (`200 OK`, `Set-Cookie: sync_refresh_token=...; Secure; HttpOnly; SameSite=None`).
 4. Open Workspace Editor in two browsers, verify STOMP `wss://.../ws` connects, edits converge in real time, and refresh persists changes in MongoDB Atlas.
-5. Verify code execution panel shows sandbox disabled cleanly (`EXECUTION_ENABLED=false`) without server errors.
+5. Verify code execution panel shows `Ready` when `ONLINE_COMPILER_API_KEY` is configured and executes Java/Python/C++ cleanly with pre-run `stdin`.

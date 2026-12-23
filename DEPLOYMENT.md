@@ -10,7 +10,7 @@ Browser (HTTPS / WSS)
          ├── /api/*, /ws, /actuator/health  ──► Backend (`backend`: Java 21 Spring Boot 4.2)
          │                                        ├── MongoDB Atlas (durable documents, revisions, chat, users)
          │                                        ├── Redis Cloud (optional/multi-instance Pub/Sub & presence)
-         │                                        └── Host Docker Socket ──► Hardened ephemeral code sandboxes
+         │                                        └── OnlineCompiler.io HTTPS API (remote code execution)
          └── /* (SPA + /assets/* + /runtime-config.js) ──► Frontend (`frontend`: Nginx serving React/Monaco Vite bundle)
 ```
 
@@ -21,15 +21,14 @@ Browser (HTTPS / WSS)
 
 ## 2. Deployment Platform Evaluation (Phase M)
 
-| Platform | Docker Compose / Dockerfile | Sticky WebSockets | Secrets & Env Mgmt | Docker Socket Sandbox Support | Pricing & Portfolio Fit |
+| Platform | Docker Compose / Dockerfile | Sticky WebSockets | Secrets & Env Mgmt | Code Execution Support | Pricing & Portfolio Fit |
 |---|---|---|---|---|---|
-| **Ubuntu VPS / AWS EC2 / GCP GCE / Azure VM** | Full Compose + custom `nginx.prod.conf` | Native (`Upgrade` + 3600s timeouts) | `.env` protected (`chmod 600`) | **Yes** — full Linux Docker daemon & `/var/run/docker.sock` boundary supported | Predictable (~$5–$12/mo VM); recommended for full sandbox execution |
-| **AWS ECS (EC2 launch type)** | Full container control | ALB native WebSockets | AWS Secrets Manager / SSM | Possible only on dedicated EC2 hosts; **NOT on Fargate** | Higher ops complexity |
-| **Render / Railway / Fly.io** | Dockerfile deploy (no DinD socket) | Supported | Dashboard secret injection | **No** — managed PaaS blocks mounting host `/var/run/docker.sock` for user sandboxes | Easy PaaS UI, requires `EXECUTION_ENABLED=false` or external VM worker |
+| **Ubuntu VPS / AWS EC2 / GCP GCE / Azure VM** | Full Compose + custom `nginx.prod.conf` | Native (`Upgrade` + 3600s timeouts) | `.env` protected (`chmod 600`) | **Yes** — HTTPS OnlineCompiler.io provider (no Docker socket required) | Predictable (~$5–$12/mo VM) |
+| **AWS ECS (EC2 launch type)** | Full container control | ALB native WebSockets | AWS Secrets Manager / SSM | **Yes** — works on EC2 & Fargate | Higher ops complexity |
+| **Render / Railway / Fly.io** | Dockerfile deploy | Supported | Dashboard secret injection | **Yes** — HTTPS OnlineCompiler.io provider (`ONLINE_COMPILER_API_KEY`) | Recommended PaaS deploy with Vercel frontend |
 
 ### Primary Recommendation (Student Portfolio + Production Security)
-Deploy **frontend (`sync-engine-frontend`) + backend (`sync-engine-backend`) + Nginx TLS proxy** via `docker-compose.prod.yml` on a single **2 vCPU / 4 GB RAM Linux VM** (AWS EC2 `t3.small`/`t3.medium`, DigitalOcean Droplet, or Azure B2s) backed by **MongoDB Atlas (M0/Flex)** and **Redis Cloud (Free/Essentials)**.  
-If deploying the backend to Render/Railway/Fly.io without a Docker socket, set `EXECUTION_ENABLED=false` or route `/api/v1/executions` to a dedicated isolated sandbox worker VM over mTLS/private WireGuard.
+Deploy **frontend (`sync-engine-frontend`) on Vercel** and **backend (`sync-engine-backend`) on Render** (or deploy both behind Nginx via `docker-compose.prod.yml` on a Linux VM) backed by **MongoDB Atlas (M0/Flex)**, **Redis Cloud (Free/Essentials)**, and **OnlineCompiler.io** (`ONLINE_COMPILER_API_KEY` set exclusively in Render/backend env).
 
 ---
 

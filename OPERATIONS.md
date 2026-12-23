@@ -49,7 +49,8 @@ docker compose ps
 
 ### D. Code Execution Unavailable
 1. Inspect `GET /api/v1/executions/capabilities`.
-2. Confirm `/var/run/docker.sock` is mounted on `backend`, `DOCKER_GID` permits socket access for UID `10001`, `/tmp/sync-engine-exec` is writable and shared identically, and required language images (`eclipse-temurin:21-jdk-alpine`, `python:3.12-alpine`, `gcc:14-bookworm`, `node:22-alpine`) exist on the Docker host.
+2. Confirm `ONLINE_COMPILER_ENABLED=true`, `ONLINE_COMPILER_BASE_URL=https://api.onlinecompiler.io`, and `ONLINE_COMPILER_API_KEY` is configured cleanly in the backend environment (never in Vercel/frontend).
+3. If OnlineCompiler.io returns `429`, check workspace rate-limit / provider monthly quota status (`100,000 runs/month`, `60 req/min`, `4` concurrent runs on Free tier).
 
 ---
 
